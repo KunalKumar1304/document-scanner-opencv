@@ -1,0 +1,116 @@
+# ==============================================================================
+# Document Scanner - Central Application Configuration
+# ==============================================================================
+# This configuration file defines default settings and parameters for all stages
+# of the Document Scanner pipeline, application interface, and experiment runners.
+# All parameters represent documented default values for future pipeline phases.
+
+# --- Project Metadata ---
+project:
+  name: "Document Scanner App"
+  version: "0.1.0"
+  description: "Document Scanner using Classical Edge Detection and Perspective Transform"
+  author: "Computer Vision Team"
+  environment: "development"
+
+# --- Logging Configuration ---
+logging:
+  level: "INFO"                     # DEBUG, INFO, WARNING, ERROR, CRITICAL
+  format: "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+  date_format: "%Y-%m-%d %H:%M:%S"
+  log_to_console: true
+  log_to_file: true
+  log_file: "logs/scanner.log"
+  max_bytes: 10485760               # 10 MB rotating file limit
+  backup_count: 5
+
+# --- Image Processing Defaults (Phase 2) ---
+preprocessing:
+  target_height: 1080               # Resize height for processing efficiency
+  target_width: null                # Computed to preserve aspect ratio if null
+  preserve_aspect_ratio: true
+  color_conversion: "BGR2GRAY"
+  gaussian_blur:
+    ksize: [5, 5]                   # Kernel size (must be odd integers)
+    sigma_x: 0                      # Standard deviation in X (0 computes from ksize)
+    sigma_y: 0
+
+# --- Edge Detection Parameters (Phase 3) ---
+edge_detection:
+  canny:
+    low_threshold: 50
+    high_threshold: 150
+    aperture_size: 3
+    l2_gradient: false
+  sobel:
+    ksize: 3
+    dx: 1
+    dy: 1
+    scale: 1
+    delta: 0
+
+# --- Morphological Operations Parameters (Phase 4) ---
+morphology:
+  kernel_shape: "RECT"              # RECT, CROSS, ELLIPSE
+  kernel_size: [5, 5]
+  iterations:
+    dilation: 1
+    erosion: 1
+    closing: 2
+    opening: 1
+
+# --- Document Detection Parameters (Phase 5) ---
+detection:
+  retrieval_mode: "RETR_LIST"       # OpenCV contour retrieval mode
+  approximation_method: "CHAIN_APPROX_SIMPLE"
+  min_contour_area_ratio: 0.10      # Minimum contour area as fraction of image area
+  max_contour_area_ratio: 0.98      # Maximum contour area as fraction of image area
+  polygon_epsilon_factor: 0.02      # Approximation accuracy factor (epsilon = factor * perimeter)
+  target_corners: 4
+  fallback_to_manual: true
+
+# --- Perspective Transformation Parameters (Phase 6) ---
+transformation:
+  output_aspect_ratio: "auto"       # "auto", "A4", "letter"
+  standard_dimensions:
+    A4:
+      width: 2480                   # 300 DPI A4 width
+      height: 3508                  # 300 DPI A4 height
+    letter:
+      width: 2550                   # 300 DPI Letter width
+      height: 3300                  # 300 DPI Letter height
+  interpolation: "INTER_LINEAR"
+
+# --- Enhancement Parameters (Phase 7) ---
+enhancement:
+  default_mode: "adaptive_gaussian" # original, grayscale, adaptive_gaussian, otsu, color_enhanced
+  adaptive_threshold:
+    max_value: 255
+    adaptive_method: "ADAPTIVE_THRESH_GAUSSIAN_C"
+    threshold_type: "THRESH_BINARY"
+    block_size: 11
+    c_constant: 2
+  otsu_threshold:
+    thresh_type: "THRESH_BINARY"
+
+# --- Application Settings (Phase 8) ---
+application:
+  host: "127.0.0.1"
+  port: 8501
+  title: "Document Scanner"
+  max_upload_size_mb: 20
+  allowed_extensions:
+    - ".jpg"
+    - ".jpeg"
+    - ".png"
+    - ".bmp"
+    - ".tiff"
+
+# --- Experiment Settings ---
+experiments:
+  output_dir: "results"
+  save_intermediate_plots: true
+  dataset_paths:
+    personal_photos: "data/raw/personal_photos"
+    smartdoc: "data/raw/smartdoc"
+    annotations: "data/annotations"

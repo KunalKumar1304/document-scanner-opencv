@@ -1,0 +1,145 @@
+# ============================================================
+# DOCUMENT SCANNER - GIT IGNORE CONFIGURATION
+# ============================================================
+
+# Python cache and bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Python packaging
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# IDEs and editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+*.sublime-project
+*.sublime-workspace
+
+# Antigravity / AI development metadata
+.gemini/
+
+# Operating system files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Application logs
+logs/*
+!logs/.gitkeep
+*.log
+
+# Dataset archives - NEVER COMMIT
+archives/
+*.zip
+*.rar
+*.7z
+*.tar
+*.tar.gz
+*.tgz
+
+# Raw datasets
+data/raw/**
+!data/raw/**/
+!data/raw/**/.gitkeep
+
+# Processed datasets
+data/processed/*
+!data/processed/.gitkeep
+
+# Annotations
+data/annotations/*
+!data/annotations/.gitkeep
+
+# Test datasets
+data/test/*
+!data/test/.gitkeep
+
+# Preserve dataset documentation
+!data/README.md
+
+# Generated experimental artifacts
+results/metrics/*
+!results/metrics/.gitkeep
+
+results/plots/*
+!results/plots/.gitkeep
+
+results/comparisons/*
+!results/comparisons/.gitkeep
+
+results/failure_gallery/*
+!results/failure_gallery/.gitkeep
+
+# Generated document exports
+exports/
+*.pdf
+*.scan.png
+*.scan.jpg
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+
+# Secrets and local overrides
+.env
+.env.*
+*.local.yaml
+*.secret.yaml
+secrets/
+
+# Jupyter temporary files
+.ipynb_checkpoints/
+
+# Local database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Generated project structure snapshot
+project_structure.txt
