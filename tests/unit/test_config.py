@@ -1,9 +1,17 @@
 """Unit tests for src.utils.config module."""
 
+from copy import deepcopy
 from pathlib import Path
 import pytest
+import yaml
 
-from src.utils.config import load_config, get_config_value
+from src.utils.config import (
+    REQUIRED_TOP_LEVEL_SECTIONS,
+    get_config_value,
+    load_config,
+    validate_config,
+)
+from src.utils.exceptions import ConfigurationError, ScannerError
 
 
 @pytest.mark.unit
@@ -13,6 +21,245 @@ def test_load_default_config():
     assert isinstance(config, dict)
     assert config["project"]["name"] == "Document Scanner App"
     assert config["project"]["version"] == "0.1.0"
+
+
+@pytest.mark.unit
+def test_load_and_validate_default_config():
+    """Verify default config.yaml passes full Phase 1 schema validation."""
+    config = load_config(validate=True)
+    for section in REQUIRED_TOP_LEVEL_SECTIONS:
+        assert section in config
+
+    # Preprocessing longest-edge, EXIF, and border padding
+    prep = config["preprocessing"]
+    assert prep["resize_mode"] == "longest_edge"
+    assert prep["max_dimension"] == 1080
+    assert prep["exif_auto_orient"] is True
+    assert prep["border_padding_px"] >= 0
+
+    # Independent Sobel Gx / Gy configuration
+    sobel = config["edge_detection"]["sobel"]
+    assert sobel["dx_order"] == 1
+    assert sobel["dy_order"] == 1
+    assert "dx" not in sobel
+    assert "dy" not in sobel
+
+    # Position-invariant detection & scoring configuration
+    det = config["detection"]
+    assert det["min_contour_area_ratio"] == pytest.approx(0.03)
+    weights = det["scoring"]["weights"]
+    assert sum(weights.values()) == pytest.approx(1.0)
+    assert det["confidence"]["review_threshold"] <= det["confidence"]["confident_threshold"]
+
+    # Dynamic adaptive thresholding configuration
+    adap = config["enhancement"]["adaptive_threshold"]
+    assert adap["block_size_mode"] == "dynamic"
+    assert adap["min_block_size"] % 2 == 1
+    assert adap["max_block_size"] % 2 == 1
+
+    # Export configuration
+    exp = config["export"]
+    assert exp["default_format"] in {"png", "jpeg", "pdf"}
+    assert exp["dpi"] == 300
+    assert exp["pdf"]["resolution_dpi"] == 200
+
+
+@pytest.mark.unit
+def test_validate_config_rejects_missing_section():
+    """Verify missing top-level sections raise ConfigurationError."""
+    config = deepcopy(load_config())
+    del config["export"]
+    with pytest.raises(ConfigurationError, match="export"):
+        validate_config(config)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "section_path",
+    [
+        ("preprocessing", "gaussian_blur"),
+        ("preprocessing", "bilateral_filter"),
+        ("edge_detection", "canny"),
+        ("edge_detection", "sobel"),
+        ("detection", "hough_fallback"),
+        ("detection", "scoring"),
+        ("detection", "scoring", "weights"),
+        ("detection", "confidence"),
+        ("transformation", "standard_dimensions"),
+        ("enhancement", "adaptive_threshold"),
+        ("enhancement", "shadow_correction"),
+        ("enhancement", "otsu_threshold"),
+        ("enhancement", "clahe"),
+        ("enhancement", "brightness_contrast"),
+        ("export", "png"),
+        ("export", "jpeg"),
+        ("export", "pdf"),
+        ("experiments", "dataset_paths"),
+    ],
+)
+@pytest.mark.parametrize("bad_value", [None, "invalid", [1, 2], 123])
+def test_validate_config_rejects_malformed_nested_sections(section_path, bad_value):
+    """Verify non-dict nested sections raise ConfigurationError rather than AttributeError."""
+    config = deepcopy(load_config())
+    parent = config
+    for key in section_path[:-1]:
+        parent = parent[key]
+    parent[section_path[-1]] = bad_value
+
+    with pytest.raises(ConfigurationError):
+        validate_config(config)
+
+
+@pytest.mark.unit
+def test_validate_config_preserves_absent_optional_sections_and_scalar_iterations():
+    """Verify absent optional nested sections and scalar morphology.iterations remain valid."""
+    config = deepcopy(load_config())
+    config["preprocessing"].pop("bilateral_filter", None)
+    config["detection"].pop("hough_fallback", None)
+    config["transformation"].pop("standard_dimensions", None)
+    config["enhancement"].pop("otsu_threshold", None)
+    config["enhancement"].pop("clahe", None)
+    config["enhancement"].pop("brightness_contrast", None)
+    config["experiments"].pop("dataset_paths", None)
+    config["morphology"]["iterations"] = 2
+
+    validated = validate_config(config)
+    assert validated is config
+
+    config["morphology"].pop("iterations", None)
+    assert validate_config(config) is config
+
+    config["morphology"]["iterations"] = "invalid"
+    with pytest.raises(ConfigurationError, match="morphology.iterations"):
+        validate_config(config)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "field_path",
+    [
+        ("preprocessing", "resize_mode"),
+        ("preprocessing", "border_padding_mode"),
+        ("edge_detection", "canny", "mode"),
+        ("edge_detection", "canny", "aperture_size"),
+        ("edge_detection", "sobel", "ksize"),
+        ("edge_detection", "sobel", "combine_mode"),
+        ("morphology", "kernel_shape"),
+        ("transformation", "output_aspect_ratio"),
+        ("transformation", "interpolation"),
+        ("enhancement", "adaptive_threshold", "block_size_mode"),
+        ("export", "default_format"),
+        ("export", "pdf", "page_layout"),
+    ],
+)
+@pytest.mark.parametrize("bad_value", [["bad_list"], {"bad": "dict"}])
+def test_validate_config_rejects_unhashable_enum_values(field_path, bad_value):
+    """Verify unhashable list/dict enum-like values raise ConfigurationError, not TypeError."""
+    config = deepcopy(load_config())
+    parent = config
+    for key in field_path[:-1]:
+        parent = parent[key]
+    parent[field_path[-1]] = bad_value
+
+    with pytest.raises(ConfigurationError):
+        validate_config(config)
+
+
+@pytest.mark.unit
+def test_validate_config_rejects_invalid_sobel_and_kernels():
+    """Verify invalid Sobel orders and even kernel sizes are rejected."""
+    config = deepcopy(load_config())
+    config["edge_detection"]["sobel"]["dx_order"] = 0
+    with pytest.raises(ConfigurationError, match="dx_order"):
+        validate_config(config)
+
+    config = deepcopy(load_config())
+    config["preprocessing"]["gaussian_blur"]["ksize"] = [4, 4]
+    with pytest.raises(ConfigurationError, match="odd integers"):
+        validate_config(config)
+
+
+@pytest.mark.unit
+def test_validate_config_rejects_bad_weights_and_thresholds():
+    """Verify invalid detection weights and adaptive block sizes raise ConfigurationError."""
+    config = deepcopy(load_config())
+    config["detection"]["scoring"]["weights"]["edge_support"] = 0.99
+    with pytest.raises(ConfigurationError, match="sum to 1.0"):
+        validate_config(config)
+
+    config = deepcopy(load_config())
+    config["enhancement"]["adaptive_threshold"]["block_size"] = 12
+    with pytest.raises(ConfigurationError, match="odd integer"):
+        validate_config(config)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad_num", [float("nan"), float("inf"), float("-inf"), 10**400])
+def test_validate_config_rejects_non_finite_and_overflow_numbers(bad_num):
+    """Verify NaN, infinity, and overflowing integers raise ConfigurationError."""
+    # Canny low_threshold
+    config = deepcopy(load_config())
+    config["edge_detection"]["canny"]["low_threshold"] = bad_num
+    with pytest.raises(ConfigurationError):
+        validate_config(config)
+
+    # Canny high_threshold
+    config = deepcopy(load_config())
+    config["edge_detection"]["canny"]["high_threshold"] = bad_num
+    with pytest.raises(ConfigurationError):
+        validate_config(config)
+
+    # Scoring weight
+    config = deepcopy(load_config())
+    config["detection"]["scoring"]["weights"]["edge_support"] = bad_num
+    with pytest.raises(ConfigurationError):
+        validate_config(config)
+
+    # Area ratio
+    config = deepcopy(load_config())
+    config["detection"]["min_contour_area_ratio"] = bad_num
+    with pytest.raises(ConfigurationError):
+        validate_config(config)
+
+    # Confidence threshold
+    config = deepcopy(load_config())
+    config["detection"]["confidence"]["confident_threshold"] = bad_num
+    with pytest.raises(ConfigurationError):
+        validate_config(config)
+
+    # Adaptive block_size_ratio
+    config = deepcopy(load_config())
+    config["enhancement"]["adaptive_threshold"]["block_size_ratio"] = bad_num
+    with pytest.raises(ConfigurationError):
+        validate_config(config)
+
+
+@pytest.mark.unit
+def test_load_config_validate_rejects_yaml_nan_and_inf(tmp_path: Path):
+    """Verify load_config(..., validate=True) rejects .nan and .inf from YAML files."""
+    config = deepcopy(load_config())
+    config["edge_detection"]["canny"]["high_threshold"] = float("inf")
+    yaml_path = tmp_path / "inf_config.yaml"
+    yaml_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    with pytest.raises(ConfigurationError, match="canny thresholds"):
+        load_config(yaml_path, validate=True)
+
+    config = deepcopy(load_config())
+    config["detection"]["scoring"]["weights"]["edge_support"] = float("nan")
+    nan_path = tmp_path / "nan_config.yaml"
+    nan_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    with pytest.raises(ConfigurationError, match="weights"):
+        load_config(nan_path, validate=True)
+
+
+@pytest.mark.unit
+def test_configuration_error_is_scanner_and_value_error():
+    """Verify ConfigurationError preserves compatibility with ValueError and ScannerError."""
+    err = ConfigurationError("bad config")
+    assert isinstance(err, ScannerError)
+    assert isinstance(err, ValueError)
 
 
 @pytest.mark.unit
