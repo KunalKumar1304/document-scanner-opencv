@@ -147,6 +147,7 @@ def test_validate_config_preserves_absent_optional_sections_and_scalar_iteration
         ("morphology", "kernel_shape"),
         ("transformation", "output_aspect_ratio"),
         ("transformation", "interpolation"),
+        ("transformation", "border_mode"),
         ("enhancement", "adaptive_threshold", "block_size_mode"),
         ("export", "default_format"),
         ("export", "pdf", "page_layout"),
@@ -352,3 +353,53 @@ def test_validate_config_detection_scoring_and_fallback_bounds():
     config["detection"].pop("fallback_to_manual", None)
     config["detection"].pop("manual_default_inset_ratio", None)
     assert validate_config(config) is config
+
+
+@pytest.mark.unit
+def test_validate_config_transformation_bounds_and_partial_compat():
+    """Verify Phase 6 transformation config bounds, strict int rules, and partial compatibility."""
+    base = load_config(validate=True)
+    assert base["transformation"]["border_mode"] == "BORDER_REPLICATE"
+    assert base["transformation"]["min_output_dimension"] == 32
+    assert base["transformation"]["max_output_dimension"] == 8192
+
+    # Absent optional transformation keys remain valid
+    partial = deepcopy(base)
+    for key in ("border_mode", "min_output_dimension", "max_output_dimension", "standard_dimensions"):
+        partial["transformation"].pop(key, None)
+    assert validate_config(partial) is partial
+
+    # Reject bool, float, and non-positive values for min/max output dimensions
+    for key in ("min_output_dimension", "max_output_dimension"):
+        for bad_val in (True, False, 32.0, 100.5, 0, -5):
+            cfg = deepcopy(base)
+            cfg["transformation"][key] = bad_val
+            with pytest.raises(ConfigurationError, match=key):
+                validate_config(cfg)
+
+    # Effective bounds: min=9000 with omitted max (default 8192) must fail
+    cfg_min_only = deepcopy(base)
+    cfg_min_only["transformation"].pop("max_output_dimension", None)
+    cfg_min_only["transformation"]["min_output_dimension"] = 9000
+    with pytest.raises(ConfigurationError, match="max_output_dimension"):
+        validate_config(cfg_min_only)
+
+    # Effective bounds: max=16 with omitted min (default 32) must fail
+    cfg_max_only = deepcopy(base)
+    cfg_max_only["transformation"].pop("min_output_dimension", None)
+    cfg_max_only["transformation"]["max_output_dimension"] = 16
+    with pytest.raises(ConfigurationError, match="max_output_dimension"):
+        validate_config(cfg_max_only)
+
+    # Both explicitly set and consistent (9000 <= 10000) passes
+    cfg_both_ok = deepcopy(base)
+    cfg_both_ok["transformation"]["min_output_dimension"] = 9000
+    cfg_both_ok["transformation"]["max_output_dimension"] = 10000
+    assert validate_config(cfg_both_ok) is cfg_both_ok
+
+    # Invalid interpolation and border_mode rejected
+    for field, bad_mode in (("interpolation", "INTER_LANCZOS4"), ("border_mode", "BORDER_WRAP")):
+        cfg_mode = deepcopy(base)
+        cfg_mode["transformation"][field] = bad_mode
+        with pytest.raises(ConfigurationError, match=field):
+            validate_config(cfg_mode)

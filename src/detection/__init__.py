@@ -1,4 +1,4 @@
-"""Document boundary and corner detection module (Phases 4–5 candidate detection & scoring)."""
+"""Document boundary and corner detection module (Phases 4–6 detection, scoring, & corners)."""
 
 from src.detection.contours import (
     STANDARD_REJECTION_KEYS,
@@ -6,6 +6,15 @@ from src.detection.contours import (
     detect_quad_candidates,
     extract_contour_candidates,
     simplify_polygon_to_quad,
+)
+from src.detection.corners import (
+    CORNER_LABELS,
+    OrientationAssignment,
+    assign_document_orientation,
+    map_working_corners_to_full_res,
+    order_corners,
+    order_corners_cyclic,
+    resolve_full_res_corners,
 )
 from src.detection.geometry import (
     BoundaryAnalysisResult,
@@ -74,4 +83,11 @@ __all__ = [
     "build_manual_inset_quad",
     "rank_and_select_document",
     "detect_document",
+    "CORNER_LABELS",
+    "OrientationAssignment",
+    "order_corners_cyclic",
+    "assign_document_orientation",
+    "order_corners",
+    "map_working_corners_to_full_res",
+    "resolve_full_res_corners",
 ]

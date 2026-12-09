@@ -35,6 +35,9 @@ _VALID_CANNY_MODES = {"fixed", "adaptive_median", "adaptive_otsu", "multi_channe
 _VALID_SOBEL_COMBINE_MODES = {"magnitude", "weighted"}
 _VALID_ASPECT_RATIOS = {"auto", "A4", "letter"}
 _VALID_INTERPOLATIONS = {"INTER_LINEAR", "INTER_CUBIC", "INTER_AREA", "INTER_NEAREST"}
+_VALID_BORDER_MODES = {"BORDER_REPLICATE", "BORDER_CONSTANT", "BORDER_REFLECT", "BORDER_REFLECT_101"}
+_DEFAULT_MIN_OUTPUT_DIMENSION = 32
+_DEFAULT_MAX_OUTPUT_DIMENSION = 8192
 _VALID_BLOCK_MODES = {"dynamic", "fixed"}
 _VALID_EXPORT_FORMATS = {"png", "jpeg", "pdf"}
 
@@ -355,6 +358,38 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
         _VALID_INTERPOLATIONS,
         "transformation.interpolation",
     )
+    if "border_mode" in trans:
+        _validate_choice(
+            trans.get("border_mode"),
+            _VALID_BORDER_MODES,
+            "transformation.border_mode",
+        )
+
+    if "min_output_dimension" in trans:
+        min_out_dim = trans["min_output_dimension"]
+        if not _is_int(min_out_dim) or min_out_dim < 1:
+            raise ConfigurationError(
+                "transformation.min_output_dimension must be a positive integer."
+            )
+        eff_min_out = min_out_dim
+    else:
+        eff_min_out = _DEFAULT_MIN_OUTPUT_DIMENSION
+
+    if "max_output_dimension" in trans:
+        max_out_dim = trans["max_output_dimension"]
+        if not _is_int(max_out_dim) or max_out_dim < 1:
+            raise ConfigurationError(
+                "transformation.max_output_dimension must be a positive integer."
+            )
+        eff_max_out = max_out_dim
+    else:
+        eff_max_out = _DEFAULT_MAX_OUTPUT_DIMENSION
+
+    if eff_max_out < eff_min_out:
+        raise ConfigurationError(
+            f"transformation.max_output_dimension ({eff_max_out}) must be >= "
+            f"transformation.min_output_dimension ({eff_min_out})."
+        )
     std_dims = _optional_dict(
         trans, "standard_dimensions", "transformation.standard_dimensions"
     )

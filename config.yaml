@@ -125,6 +125,7 @@ transformation:
   interpolation: "INTER_LINEAR"     # "INTER_LINEAR" or "INTER_CUBIC"
   border_mode: "BORDER_REPLICATE"
   min_output_dimension: 32
+  max_output_dimension: 8192
 
 # --- Enhancement Parameters (Phase 7) ---
 enhancement:
