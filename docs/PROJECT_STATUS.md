@@ -5,16 +5,17 @@
 - **Target OS:** Windows 11 (64-bit)
 - **Python Version:** 3.13.15 (64-bit, system-wide installation)
 - **Authoritative Plan:** `docs/PROJECT_UNDERSTANDING.md`
-- **Last Updated:** 2026-12-04
+- **Last Updated:** 2026-12-05
 
 ---
 
 ## 1. Current Project Status
 - **Completed Phases:**
   - **Phase 0 — Project Foundation and Existing Codebase Audit** (Completed & Verified)
-- **Current Phase:** **Phase 1 — Architecture and Core Configuration** (**Remediation Implemented & Verified — Awaiting Final User Review/Acceptance**)
-- **Next Planned Phase:** **Phase 2 — Image Ingestion and Preprocessing** (**Not Started**; awaiting explicit Phase 1 acceptance and Phase 2 approval)
-- **Implementation Scope Note:** Foundation utilities (`src/utils/`), exception hierarchy (`src/utils/exceptions.py`), typed pipeline contracts (`src/utils/types.py`), and schema-validated central configuration (`config.yaml`) are implemented and verified. Core CV algorithms (`preprocessing`, `edge_detection`, `morphology`, `detection`, `transformation`, `enhancement`, `export`, `scanner`) and Streamlit UI (`app/`) remain stub-only for Phases 2–10.
+  - **Phase 1 — Architecture and Core Configuration** (Completed, Verified, Committed at `ffcf5ec`, & Pushed)
+  - **Phase 2 — Image Ingestion and Preprocessing** (Completed & Verified)
+- **Next Planned Phase:** **Phase 3 — Edge Detection and Morphology** (**Not Started**; awaiting explicit user review and authorization)
+- **Implementation Scope Note:** Foundation utilities (`src/utils/`), exception hierarchy (`src/utils/exceptions.py`), typed pipeline contracts (`src/utils/types.py`), schema-validated central configuration (`config.yaml`), and EXIF-aware ingestion and preprocessing (`src/preprocessing/`) are implemented and verified. Remaining CV modules (`edge_detection`, `morphology`, `detection`, `transformation`, `enhancement`, `export`, `scanner`) and Streamlit UI (`app/`) remain stub-only for Phases 3–10.
 
 ---
 
@@ -23,9 +24,9 @@
 | Phase | Title | Status |
 | :---: | :--- | :--- |
 | **Phase 0** | Project Foundation and Existing Codebase Audit | **Completed & Verified** |
-| **Phase 1** | Architecture and Core Configuration | **Implemented & Verified** *(Awaiting final user review)* |
-| **Phase 2** | Image Ingestion and Preprocessing | Pending *(Not started)* |
-| **Phase 3** | Edge Detection and Morphology | Pending |
+| **Phase 1** | Architecture and Core Configuration | **Completed & Verified** |
+| **Phase 2** | Image Ingestion and Preprocessing | **Completed & Verified** |
+| **Phase 3** | Edge Detection and Morphology | Pending *(Not started)* |
 | **Phase 4** | Document Boundary Detection | Pending |
 | **Phase 5** | Candidate Ranking and Confidence Estimation | Pending |
 | **Phase 6** | Corner Ordering and Perspective Transformation | Pending |
@@ -58,8 +59,11 @@ Phase 1 -> Phase 2 -> Phase 3 -> Phase 4 -> Phase 5 -> Phase 6 -> Phase 7 -> Pha
   - `types.py`: Typed pipeline dataclasses (`ImageMetadata`, `PreprocessedFrame`, `QuadCandidate`, `DetectionResult`, `EnhancementResult`, `PipelineArtifacts`, `ScanResult`). `PreprocessedFrame` coordinate mappers (`map_padded_to_working`, `map_working_to_full_res`, `map_padded_to_full_res`) enforce finite positive scales, finite non-negative padding, finite `(N, 2)` coordinates (preserving valid empty `(0, 2)` arrays after scale/padding validation), `OverflowError`/conversion guards (`GeometryError`), and `full_res_bgr` shape validation when clipping.
   - `logger.py`: Rotating file and console logger initialization with duplicate-handler prevention.
   - `environment.py`: Runtime and dependency diagnostic helper (`inspect_environment`).
-- **Core CV Engine (`src/` — Stub `__init__.py` Only; Phases 2–8 & 10):**
-  - `preprocessing/`, `edge_detection/`, `morphology/`, `detection/`, `transformation/`, `enhancement/`, `export/`, `scanner/`.
+- **Image Ingestion & Preprocessing (`src/preprocessing/` — Implemented):**
+  - `loader.py`: Safe loading from `Path`, `str`, `bytes`/`bytearray`, or seekable/non-seekable `BinaryIO` via partial-read-safe bounded reading (`<= max_bytes + 1`), stream cursor restoration, Pillow `DecompressionBombWarning`/`DecompressionBombError` protection, single-pass EXIF normalization (tags `1–8`, TIFF `exif_auto_orient=False` suppression, and malformed EXIF fallback), deterministic fixed-range 16-bit (`I;16`, `I;16L`, `I;16B`, `[0, 65535]` `I`) and 8-bit (`RGB`, `RGBA`/`LA`/`P` white compositing, `L`, `CMYK`) conversion to `uint8` `BGR`, and `ImageMetadata` population.
+  - `transform.py`: Aspect-preserving longest-edge resizing (rejecting `preserve_aspect_ratio=False` with `ConfigurationError`), reversible symmetric border padding (`constant` / `replicate`), grayscale conversion, mutually exclusive Gaussian or bilateral smoothing, on-demand `LAB`/`HSV` conversion helpers, strict `PreprocessedFrame` input/metadata validation, and isolated owned read-only `full_res_bgr` retention.
+- **Core CV Engine (`src/` — Stub `__init__.py` Only; Phases 3–8 & 10):**
+  - `edge_detection/`, `morphology/`, `detection/`, `transformation/`, `enhancement/`, `export/`, `scanner/`.
 - **Frontend Layer (`app/` — Stub `__init__.py` Only; Phase 9):**
   - `app/components/` and `app/pages/` remain strictly isolated from `src/` CV logic; `src/` has zero static or runtime `streamlit` import side effects (verified in `tests/unit/test_contracts.py` via both source inspection and an isolated clean-interpreter subprocess import test).
 - **Research & Dataset Archives (`experiments/`, `results/`, `archives/`):**
@@ -84,8 +88,9 @@ All Phase 0 top-level keys (`project`, `logging`, `preprocessing`, `edge_detecti
 
 ---
 
-## 6. Phase 1 Files Created & Modified
+## 6. Phase 1 & Phase 2 Files Created & Modified
 
+### Phase 1
 - **Created:**
   - `src/utils/exceptions.py`
   - `src/utils/types.py`
@@ -95,6 +100,15 @@ All Phase 0 top-level keys (`project`, `logging`, `preprocessing`, `edge_detecti
   - `src/utils/config.py`
   - `src/utils/__init__.py`
   - `tests/unit/test_config.py`
+  - `docs/PROJECT_STATUS.md`
+
+### Phase 2
+- **Created:**
+  - `src/preprocessing/loader.py`
+  - `src/preprocessing/transform.py`
+  - `tests/unit/test_preprocessing.py`
+- **Modified:**
+  - `src/preprocessing/__init__.py`
   - `docs/PROJECT_STATUS.md`
 
 ---
@@ -116,16 +130,17 @@ All Phase 0 top-level keys (`project`, `logging`, `preprocessing`, `edge_detecti
 
 ---
 
-## 8. Phase 1 Verification & Test Results
+## 8. Phase 2 Verification & Test Results
 
 All checks executed using `python -m pytest` (note: direct `pytest.exe` remains blocked by Windows Application Control):
 
 | Check / Test Suite | Command | Result |
 |---|---|---:|
-| Config YAML & Path Verification | `python -c "from src.utils.config import load_config; cfg = load_config(validate=True); ..."` | Passed (11 sections validated; `export.dpi=300`, `export.pdf.resolution_dpi=200`) |
-| Smoke Tests (Phase 0 Baseline) | `python -m pytest -m smoke` | **21 passed** (`155 deselected`) |
-| Unit Tests (Phase 0 + Phase 1) | `python -m pytest -m unit` | **155 passed** (`21 deselected`) |
-| Full Test Suite | `python -m pytest` | **176 passed** (0 failed, 0 skipped) |
+| Preprocessing Unit Tests (Phase 2) | `python -m pytest tests/unit/test_preprocessing.py` | **48 passed** |
+| Smoke Tests (Baseline) | `python -m pytest -m smoke` | **21 passed** (`203 deselected`) |
+| Unit Tests (Phases 0–2) | `python -m pytest -m unit` | **203 passed** (`21 deselected`) |
+| Full Test Suite | `python -m pytest` | **224 passed** (0 failed, 0 skipped) |
+| CV/UI Import Isolation Check | `python -c "import sys; import src.preprocessing; assert 'streamlit' not in sys.modules"` | Exited `0` |
 | Diff Formatting Check | `git diff --check` | Exited `0` |
 
 ---
@@ -143,12 +158,13 @@ All checks executed using `python -m pytest` (note: direct `pytest.exe` remains 
 ## 10. Known Limitations & Pending Work
 - **Windows Test Runner Policy:** Run tests via `python -m pytest` rather than direct `pytest.exe`.
 - **Documentation Sync:** `README.md` still retains the older 11-phase roadmap table from before Phase 0 audit and is left untouched outside Phase 1 scope (scheduled for Phase 12 or explicit update).
-- **Unimplemented Functional Modules (Phases 2–10):** `src/preprocessing`, `src/edge_detection`, `src/morphology`, `src/detection`, `src/transformation`, `src/enhancement`, `src/export`, `src/scanner`, and `app/*` remain `__init__.py` stubs until their respective phases.
+- **Unimplemented Functional Modules (Phases 3–10):** `src/edge_detection`, `src/morphology`, `src/detection`, `src/transformation`, `src/enhancement`, `src/export`, `src/scanner`, and `app/*` remain `__init__.py` stubs until their respective phases.
+- **OpenCV Downscaling Raster Offset:** Analytical `PreprocessedFrame` coordinate round-trips achieve `< 1e-9 px` error, whereas `cv2.resize(..., INTER_AREA)` pixel-center sampling introduces a systematic `0.5 * (1 / scale - 1)` full-resolution pixel offset (`~1.35 px` per axis when resizing `4000 px` to `1080 px`). Phases 4 and 6 must account for this known sub-working-pixel limitation.
 - **Pending Dataset Investigation (Phase 11):** `UVDoc_final.zip`, `DIR300`, `DocReal.zip`, `original.zip`, and the 50+ self-captured annotated photos remain scheduled for Phase 11.
 
 ---
 
 ## 11. Next Planned Phase and Authorization
-- **Current Phase:** Phase 1 — Architecture and Core Configuration (Remediation implemented & verified; awaiting final user review/acceptance).
-- **Next Planned Phase:** **Phase 2 — Image Ingestion and Preprocessing** (Not started).
-- **Authorization Status:** Stopped after Phase 1 remediation; awaiting explicit user review and approval before accepting Phase 1 or beginning Phase 2.
+- **Completed Phase:** Phase 2 — Image Ingestion and Preprocessing (Implemented & Verified).
+- **Next Planned Phase:** **Phase 3 — Edge Detection and Morphology** (Not started).
+- **Authorization Status:** Stopped after Phase 2 verification; awaiting explicit user review and approval before beginning Phase 3.
