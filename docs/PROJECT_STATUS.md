@@ -5,7 +5,7 @@
 - **Target OS:** Windows 11 (64-bit)
 - **Python Version:** 3.13.15 (64-bit, system-wide installation)
 - **Authoritative Plan:** `docs/PROJECT_UNDERSTANDING.md`
-- **Last Updated:** 2026-12-05
+- **Last Updated:** 2026-12-09
 
 ---
 
@@ -14,8 +14,9 @@
   - **Phase 0 — Project Foundation and Existing Codebase Audit** (Completed & Verified)
   - **Phase 1 — Architecture and Core Configuration** (Completed, Verified, Committed at `ffcf5ec`, & Pushed)
   - **Phase 2 — Image Ingestion and Preprocessing** (Completed & Verified)
-- **Next Planned Phase:** **Phase 3 — Edge Detection and Morphology** (**Not Started**; awaiting explicit user review and authorization)
-- **Implementation Scope Note:** Foundation utilities (`src/utils/`), exception hierarchy (`src/utils/exceptions.py`), typed pipeline contracts (`src/utils/types.py`), schema-validated central configuration (`config.yaml`), and EXIF-aware ingestion and preprocessing (`src/preprocessing/`) are implemented and verified. Remaining CV modules (`edge_detection`, `morphology`, `detection`, `transformation`, `enhancement`, `export`, `scanner`) and Streamlit UI (`app/`) remain stub-only for Phases 3–10.
+  - **Phase 3 — Edge Detection and Morphology** (Completed & Verified)
+- **Next Planned Phase:** **Phase 4 — Document Boundary Detection** (**Not Started**; awaiting explicit user review and authorization)
+- **Implementation Scope Note:** Foundation utilities (`src/utils/`), exception hierarchy (`src/utils/exceptions.py`), typed pipeline contracts (`src/utils/types.py`), schema-validated central configuration (`config.yaml`), EXIF-aware ingestion and preprocessing (`src/preprocessing/`), classical edge detection (`src/edge_detection/`), and morphological operations (`src/morphology/`) are implemented and verified. Remaining CV modules (`detection`, `transformation`, `enhancement`, `export`, `scanner`) and Streamlit UI (`app/`) remain stub-only for Phases 4–10.
 
 ---
 
@@ -26,8 +27,8 @@
 | **Phase 0** | Project Foundation and Existing Codebase Audit | **Completed & Verified** |
 | **Phase 1** | Architecture and Core Configuration | **Completed & Verified** |
 | **Phase 2** | Image Ingestion and Preprocessing | **Completed & Verified** |
-| **Phase 3** | Edge Detection and Morphology | Pending *(Not started)* |
-| **Phase 4** | Document Boundary Detection | Pending |
+| **Phase 3** | Edge Detection and Morphology | **Completed & Verified** |
+| **Phase 4** | Document Boundary Detection | Pending *(Not started)* |
 | **Phase 5** | Candidate Ranking and Confidence Estimation | Pending |
 | **Phase 6** | Corner Ordering and Perspective Transformation | Pending |
 | **Phase 7** | Image Enhancement | Pending |
@@ -62,8 +63,13 @@ Phase 1 -> Phase 2 -> Phase 3 -> Phase 4 -> Phase 5 -> Phase 6 -> Phase 7 -> Pha
 - **Image Ingestion & Preprocessing (`src/preprocessing/` — Implemented):**
   - `loader.py`: Safe loading from `Path`, `str`, `bytes`/`bytearray`, or seekable/non-seekable `BinaryIO` via partial-read-safe bounded reading (`<= max_bytes + 1`), stream cursor restoration, Pillow `DecompressionBombWarning`/`DecompressionBombError` protection, single-pass EXIF normalization (tags `1–8`, TIFF `exif_auto_orient=False` suppression, and malformed EXIF fallback), deterministic fixed-range 16-bit (`I;16`, `I;16L`, `I;16B`, `[0, 65535]` `I`) and 8-bit (`RGB`, `RGBA`/`LA`/`P` white compositing, `L`, `CMYK`) conversion to `uint8` `BGR`, and `ImageMetadata` population.
   - `transform.py`: Aspect-preserving longest-edge resizing (rejecting `preserve_aspect_ratio=False` with `ConfigurationError`), reversible symmetric border padding (`constant` / `replicate`), grayscale conversion, mutually exclusive Gaussian or bilateral smoothing, on-demand `LAB`/`HSV` conversion helpers, strict `PreprocessedFrame` input/metadata validation, and isolated owned read-only `full_res_bgr` retention.
-- **Core CV Engine (`src/` — Stub `__init__.py` Only; Phases 3–8 & 10):**
-  - `edge_detection/`, `morphology/`, `detection/`, `transformation/`, `enhancement/`, `export/`, `scanner/`.
+- **Edge Detection (`src/edge_detection/` — Implemented):**
+  - `sobel.py`: Independent `Sobel` $G_x$ (`dx=dx_order, dy=0`) and $G_y$ (`dx=0, dy=dy_order`) derivatives in `CV_64F`, Euclidean L2 (`magnitude`) and weighted L1 (`weighted`) magnitude maps, `float32` orientation maps in $[-\pi, \pi]$, OpenCV 5.0.0 derivative-order/ksize validation (`<= 2` for `ksize=1`, `< ksize` for `ksize >= 3`), and `PipelineArtifacts` recording.
+  - `canny.py`: Fixed, adaptive median (`sigma`), adaptive Otsu, and multi-channel (`Gray + LAB L/a/b + HSV S`) Canny fusion following the deterministic `mode` × `multi_channel_fusion` decision table, constant-intensity short-circuiting, strict `0 <= low < high <= 255` threshold separation guards, and `PipelineArtifacts` recording.
+- **Morphology (`src/morphology/` — Implemented):**
+  - `operations.py`: `RECT`/`CROSS`/`ELLIPSE` structuring element factory (`[height, width]` config convention mapped to OpenCV `(width, height)`), atomic `apply_dilation`/`apply_erosion`/`apply_opening`/`apply_closing` supporting both `{0, 255}` binary and `[0, 255]` grayscale `uint8` images, 3-tier iteration precedence (explicit arg > dict/scalar config > built-in defaults), `apply_morphology_sequence`, and strict binary `{0, 255}` closing-first `bridge_edge_gaps` with `PipelineArtifacts` recording.
+- **Core CV Engine (`src/` — Stub `__init__.py` Only; Phases 4–8 & 10):**
+  - `detection/`, `transformation/`, `enhancement/`, `export/`, `scanner/`.
 - **Frontend Layer (`app/` — Stub `__init__.py` Only; Phase 9):**
   - `app/components/` and `app/pages/` remain strictly isolated from `src/` CV logic; `src/` has zero static or runtime `streamlit` import side effects (verified in `tests/unit/test_contracts.py` via both source inspection and an isolated clean-interpreter subprocess import test).
 - **Research & Dataset Archives (`experiments/`, `results/`, `archives/`):**
@@ -111,6 +117,19 @@ All Phase 0 top-level keys (`project`, `logging`, `preprocessing`, `edge_detecti
   - `src/preprocessing/__init__.py`
   - `docs/PROJECT_STATUS.md`
 
+### Phase 3
+- **Created:**
+  - `src/edge_detection/sobel.py`
+  - `src/edge_detection/canny.py`
+  - `src/morphology/operations.py`
+  - `tests/unit/test_edge_detection.py`
+  - `tests/unit/test_morphology.py`
+  - `tests/integration/test_edge_morphology_pipeline.py`
+- **Modified:**
+  - `src/edge_detection/__init__.py`
+  - `src/morphology/__init__.py`
+  - `docs/PROJECT_STATUS.md`
+
 ---
 
 ## 7. Environment & Verified Dependencies
@@ -130,17 +149,18 @@ All Phase 0 top-level keys (`project`, `logging`, `preprocessing`, `edge_detecti
 
 ---
 
-## 8. Phase 2 Verification & Test Results
+## 8. Phase 3 Verification & Test Results
 
 All checks executed using `python -m pytest` (note: direct `pytest.exe` remains blocked by Windows Application Control):
 
 | Check / Test Suite | Command | Result |
 |---|---|---:|
-| Preprocessing Unit Tests (Phase 2) | `python -m pytest tests/unit/test_preprocessing.py` | **48 passed** |
-| Smoke Tests (Baseline) | `python -m pytest -m smoke` | **21 passed** (`203 deselected`) |
-| Unit Tests (Phases 0–2) | `python -m pytest -m unit` | **203 passed** (`21 deselected`) |
-| Full Test Suite | `python -m pytest` | **224 passed** (0 failed, 0 skipped) |
-| CV/UI Import Isolation Check | `python -c "import sys; import src.preprocessing; assert 'streamlit' not in sys.modules"` | Exited `0` |
+| Edge Detection, Morphology & Integration (Phase 3) | `python -m pytest tests/unit/test_edge_detection.py tests/unit/test_morphology.py tests/integration/test_edge_morphology_pipeline.py` | **33 passed** |
+| Smoke Tests (Baseline) | `python -m pytest -m smoke` | **21 passed** (`236 deselected`) |
+| Unit Tests (Phases 0–3) | `python -m pytest -m unit` | **234 passed** (`23 deselected`) |
+| Integration Tests (Phase 3) | `python -m pytest -m integration` | **2 passed** (`255 deselected`) |
+| Full Test Suite | `python -m pytest` | **257 passed** (0 failed, 0 skipped) |
+| CV/UI Import Isolation Check | `python -c "import sys; import src, src.edge_detection, src.morphology; assert 'streamlit' not in sys.modules"` | Exited `0` |
 | Diff Formatting Check | `git diff --check` | Exited `0` |
 
 ---
@@ -158,13 +178,13 @@ All checks executed using `python -m pytest` (note: direct `pytest.exe` remains 
 ## 10. Known Limitations & Pending Work
 - **Windows Test Runner Policy:** Run tests via `python -m pytest` rather than direct `pytest.exe`.
 - **Documentation Sync:** `README.md` still retains the older 11-phase roadmap table from before Phase 0 audit and is left untouched outside Phase 1 scope (scheduled for Phase 12 or explicit update).
-- **Unimplemented Functional Modules (Phases 3–10):** `src/edge_detection`, `src/morphology`, `src/detection`, `src/transformation`, `src/enhancement`, `src/export`, `src/scanner`, and `app/*` remain `__init__.py` stubs until their respective phases.
+- **Unimplemented Functional Modules (Phases 4–10):** `src/detection`, `src/transformation`, `src/enhancement`, `src/export`, `src/scanner`, and `app/*` remain `__init__.py` stubs until their respective phases.
 - **OpenCV Downscaling Raster Offset:** Analytical `PreprocessedFrame` coordinate round-trips achieve `< 1e-9 px` error, whereas `cv2.resize(..., INTER_AREA)` pixel-center sampling introduces a systematic `0.5 * (1 / scale - 1)` full-resolution pixel offset (`~1.35 px` per axis when resizing `4000 px` to `1080 px`). Phases 4 and 6 must account for this known sub-working-pixel limitation.
 - **Pending Dataset Investigation (Phase 11):** `UVDoc_final.zip`, `DIR300`, `DocReal.zip`, `original.zip`, and the 50+ self-captured annotated photos remain scheduled for Phase 11.
 
 ---
 
 ## 11. Next Planned Phase and Authorization
-- **Completed Phase:** Phase 2 — Image Ingestion and Preprocessing (Implemented & Verified).
-- **Next Planned Phase:** **Phase 3 — Edge Detection and Morphology** (Not started).
-- **Authorization Status:** Stopped after Phase 2 verification; awaiting explicit user review and approval before beginning Phase 3.
+- **Completed Phase:** Phase 3 — Edge Detection and Morphology (Implemented & Verified).
+- **Next Planned Phase:** **Phase 4 — Document Boundary Detection** (Not started).
+- **Authorization Status:** Stopped after Phase 3 verification; awaiting explicit user review and approval before beginning Phase 4.
