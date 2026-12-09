@@ -340,7 +340,7 @@ def order_quad_cyclic(
     return np.ascontiguousarray(pts[order], dtype=np.float64)
 
 
-def _compute_interior_angles_deg(points: np.ndarray) -> tuple[float, float, float, float]:
+def compute_interior_angles_deg(points: np.ndarray) -> tuple[float, float, float, float]:
     """Compute interior angles in degrees [0, 180] for a 4-vertex simple polygon."""
     angles: list[float] = []
     for i in range(4):
@@ -358,6 +358,9 @@ def _compute_interior_angles_deg(points: np.ndarray) -> tuple[float, float, floa
         cos_theta = max(-1.0, min(1.0, cos_theta))
         angles.append(math.degrees(math.acos(cos_theta)))
     return (angles[0], angles[1], angles[2], angles[3])
+
+
+_compute_interior_angles_deg = compute_interior_angles_deg
 
 
 def _detect_touching_edges(
@@ -589,7 +592,7 @@ def _candidate_preference_key(candidate: QuadCandidate) -> tuple[int, float, flo
     return (src_rank, -float(candidate.rectangularity), -float(candidate.area))
 
 
-def _clone_candidate(candidate: QuadCandidate) -> QuadCandidate:
+def clone_candidate(candidate: QuadCandidate) -> QuadCandidate:
     """Return a shallow-isolated copy of QuadCandidate with owned mutable containers."""
     return QuadCandidate(
         corners=np.array(candidate.corners, dtype=np.float64, copy=True),
@@ -608,6 +611,9 @@ def _clone_candidate(candidate: QuadCandidate) -> QuadCandidate:
         feature_breakdown=dict(candidate.feature_breakdown),
         reasons=list(candidate.reasons),
     )
+
+
+_clone_candidate = clone_candidate
 
 
 def _is_boundary_diagnostic_note(note: str) -> bool:
@@ -734,10 +740,12 @@ __all__ = [
     "segments_intersect",
     "convex_hull_indices_2d",
     "has_consistent_non_zero_winding",
+    "compute_interior_angles_deg",
     "order_quad_cyclic",
     "validate_quad_geometry",
     "compute_quad_cyclic_alignment_distance",
     "compute_convex_quad_iou",
+    "clone_candidate",
     "deduplicate_candidates",
     "sort_candidates_deterministically",
 ]

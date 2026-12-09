@@ -284,6 +284,37 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
     if abs(sum(float(v) for v in weights.values()) - 1.0) > 1e-6:
         raise ConfigurationError("detection.scoring.weights must sum to 1.0.")
 
+    if "ideal_area_ratio_range" in scoring:
+        rng = scoring["ideal_area_ratio_range"]
+        if (
+            not isinstance(rng, (list, tuple))
+            or len(rng) != 2
+            or not _is_number(rng[0])
+            or not _is_number(rng[1])
+            or not (0.0 < float(rng[0]) < float(rng[1]) <= 1.0)
+        ):
+            raise ConfigurationError(
+                "detection.scoring.ideal_area_ratio_range must be a 2-element [low, high] sequence "
+                "satisfying 0 < low < high <= 1."
+            )
+
+    for key in (
+        "edge_support_band_px",
+        "contrast_strip_offset_px",
+        "contrast_strip_width_px",
+        "contrast_saturation_norm",
+    ):
+        if key in scoring and (not _is_number(scoring[key]) or float(scoring[key]) <= 0.0):
+            raise ConfigurationError(
+                f"detection.scoring.{key} must be a finite number > 0."
+            )
+    if "edge_samples_per_edge" in scoring and (
+        not _is_int(scoring["edge_samples_per_edge"]) or scoring["edge_samples_per_edge"] < 4
+    ):
+        raise ConfigurationError(
+            "detection.scoring.edge_samples_per_edge must be an integer >= 4."
+        )
+
     conf = _require_dict(det, "confidence", "detection.confidence")
     conf_th = conf.get("confident_threshold")
     rev_th = conf.get("review_threshold")
@@ -301,6 +332,15 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
     ):
         raise ConfigurationError(
             "detection.confidence.min_margin_over_runner_up must be a finite number in [0, 1]."
+        )
+    if "fallback_to_manual" in det and not isinstance(det["fallback_to_manual"], bool):
+        raise ConfigurationError("detection.fallback_to_manual must be a boolean.")
+    if "manual_default_inset_ratio" in det and (
+        not _is_number(det["manual_default_inset_ratio"])
+        or not (0.0 < float(det["manual_default_inset_ratio"]) < 0.5)
+    ):
+        raise ConfigurationError(
+            "detection.manual_default_inset_ratio must be a finite number in (0, 0.5)."
         )
 
     # Transformation checks

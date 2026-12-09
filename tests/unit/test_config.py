@@ -308,3 +308,47 @@ def test_get_config_value():
     assert get_config_value(data, "edge_detection.canny.low_threshold") == 50
     assert get_config_value(data, "missing.key", default=100) == 100
     assert get_config_value(data, "edge_detection.sobel.ksize") is None
+
+
+@pytest.mark.unit
+def test_validate_config_detection_scoring_and_fallback_bounds():
+    """Verify Phase 5 scoring and manual fallback config validation bounds."""
+    config = deepcopy(load_config())
+    config["detection"]["scoring"]["ideal_area_ratio_range"] = [0.85, 0.08]
+    with pytest.raises(ConfigurationError, match="ideal_area_ratio_range"):
+        validate_config(config)
+
+    config = deepcopy(load_config())
+    config["detection"]["scoring"]["edge_support_band_px"] = 0.0
+    with pytest.raises(ConfigurationError, match="edge_support_band_px"):
+        validate_config(config)
+
+    config = deepcopy(load_config())
+    config["detection"]["scoring"]["edge_samples_per_edge"] = 2
+    with pytest.raises(ConfigurationError, match="edge_samples_per_edge"):
+        validate_config(config)
+
+    config = deepcopy(load_config())
+    config["detection"]["fallback_to_manual"] = "yes"
+    with pytest.raises(ConfigurationError, match="fallback_to_manual"):
+        validate_config(config)
+
+    config = deepcopy(load_config())
+    config["detection"]["manual_default_inset_ratio"] = 0.5
+    with pytest.raises(ConfigurationError, match="manual_default_inset_ratio"):
+        validate_config(config)
+
+    # Absent optional Phase 5 keys remain backward compatible
+    config = deepcopy(load_config())
+    for key in (
+        "ideal_area_ratio_range",
+        "edge_support_band_px",
+        "edge_samples_per_edge",
+        "contrast_strip_offset_px",
+        "contrast_strip_width_px",
+        "contrast_saturation_norm",
+    ):
+        config["detection"]["scoring"].pop(key, None)
+    config["detection"].pop("fallback_to_manual", None)
+    config["detection"].pop("manual_default_inset_ratio", None)
+    assert validate_config(config) is config

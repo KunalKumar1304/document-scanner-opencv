@@ -16,8 +16,9 @@
   - **Phase 2 — Image Ingestion and Preprocessing** (Completed & Verified)
   - **Phase 3 — Edge Detection and Morphology** (Completed & Verified)
   - **Phase 4 — Document Boundary Detection** (Completed & Verified)
-- **Next Planned Phase:** **Phase 5 — Candidate Ranking and Confidence Estimation** (**Not Started**; awaiting explicit user review and authorization)
-- **Implementation Scope Note:** Foundation utilities (`src/utils/`), exception hierarchy (`src/utils/exceptions.py`), typed pipeline contracts (`src/utils/types.py`), schema-validated central configuration (`config.yaml`), EXIF-aware ingestion and preprocessing (`src/preprocessing/`), classical edge detection (`src/edge_detection/`), morphological operations (`src/morphology/`), and classical document boundary candidate detection (`src/detection/` Phase 4 modules: `geometry.py`, `contours.py`, `line_quad.py`) are implemented and verified. Phase 5–6 sub-modules (`scoring.py`, `corners.py`) and remaining CV/UI packages (`transformation`, `enhancement`, `export`, `scanner`, `app/`) remain pending for Phases 5–10.
+  - **Phase 5 — Candidate Ranking and Confidence Estimation** (Completed & Verified)
+- **Next Planned Phase:** **Phase 6 — Corner Ordering and Perspective Transformation** (**Not Started**; awaiting explicit user review and authorization)
+- **Implementation Scope Note:** Foundation utilities (`src/utils/`), exception hierarchy (`src/utils/exceptions.py`), typed pipeline contracts (`src/utils/types.py`), schema-validated central configuration (`config.yaml`), EXIF-aware ingestion and preprocessing (`src/preprocessing/`), classical edge detection (`src/edge_detection/`), morphological operations (`src/morphology/`), and classical document boundary detection and ranking (`src/detection/` Phase 4–5 modules: `geometry.py`, `contours.py`, `line_quad.py`, `scoring.py`) are implemented and verified. Phase 6 sub-module (`corners.py`) and remaining CV/UI packages (`transformation`, `enhancement`, `export`, `scanner`, `app/`) remain pending for Phases 6–10.
 
 ---
 
@@ -30,8 +31,8 @@
 | **Phase 2** | Image Ingestion and Preprocessing | **Completed & Verified** |
 | **Phase 3** | Edge Detection and Morphology | **Completed & Verified** |
 | **Phase 4** | Document Boundary Detection | **Completed & Verified** |
-| **Phase 5** | Candidate Ranking and Confidence Estimation | Pending *(Not started)* |
-| **Phase 6** | Corner Ordering and Perspective Transformation | Pending |
+| **Phase 5** | Candidate Ranking and Confidence Estimation | **Completed & Verified** |
+| **Phase 6** | Corner Ordering and Perspective Transformation | Pending *(Not started)* |
 | **Phase 7** | Image Enhancement | Pending |
 | **Phase 8** | Manual Document Adjustment | Pending |
 | **Phase 9** | Streamlit Application | Pending |
@@ -69,10 +70,11 @@ Phase 1 -> Phase 2 -> Phase 3 -> Phase 4 -> Phase 5 -> Phase 6 -> Phase 7 -> Pha
   - `canny.py`: Fixed, adaptive median (`sigma`), adaptive Otsu, and multi-channel (`Gray + LAB L/a/b + HSV S`) Canny fusion following the deterministic `mode` × `multi_channel_fusion` decision table, constant-intensity short-circuiting, strict `0 <= low < high <= 255` threshold separation guards, and `PipelineArtifacts` recording.
 - **Morphology (`src/morphology/` — Implemented):**
   - `operations.py`: `RECT`/`CROSS`/`ELLIPSE` structuring element factory (`[height, width]` config convention mapped to OpenCV `(width, height)`), atomic `apply_dilation`/`apply_erosion`/`apply_opening`/`apply_closing` supporting both `{0, 255}` binary and `[0, 255]` grayscale `uint8` images, 3-tier iteration precedence (explicit arg > dict/scalar config > built-in defaults), `apply_morphology_sequence`, and strict binary `{0, 255}` closing-first `bridge_edge_gaps` with `PipelineArtifacts` recording.
-- **Document Boundary Detection (`src/detection/` — Phase 4 Implemented; Phase 5 `scoring.py` & Phase 6 `corners.py` Pending):**
-  - `geometry.py`: Direct public-contract validation (`validate_binary_edge_map`), pre-canonicalization order and 4-vertex convex-hull verification (`order_quad_cyclic`, `validate_quad_geometry`), positive clipping-evidence vs. ambiguous boundary-contact classification, cyclic corner alignment + analytical convex polygon IoU + relative-area-difference deduplication (`deduplicate_candidates`), and deterministic structural ordering (`sort_candidates_deterministically`).
+- **Document Boundary Detection & Scoring (`src/detection/` — Phases 4–5 Implemented; Phase 6 `corners.py` Pending):**
+  - `geometry.py`: Direct public-contract validation (`validate_binary_edge_map`), pre-canonicalization order and 4-vertex convex-hull verification (`order_quad_cyclic`, `validate_quad_geometry`), `compute_interior_angles_deg`, `clone_candidate`, positive clipping-evidence vs. ambiguous boundary-contact classification, cyclic corner alignment + analytical convex polygon IoU + relative-area-difference deduplication (`deduplicate_candidates`), and deterministic structural ordering (`sort_candidates_deterministically`).
   - `contours.py`: Full-frame contour extraction (`RETR_LIST`/`RETR_EXTERNAL`), multi-$\epsilon$ `approxPolyDP` on raw contours and convex hulls, geometry-aware 5–8-vertex simplification (`simplify_polygon_to_quad`), structured `rejection_counts` diagnostics (`CandidateDetectionResult`), and `detect_quad_candidates` orchestrator.
   - `line_quad.py`: `HoughLinesP` segment extraction (`detect_hough_segments`), modulo-180° double-angle collinear merging, configurable near-90° 2-family clustering with deterministic tie-breaking (`cluster_dominant_lines`), and pairwise outer-line intersection quad recovery (`detect_hough_quad_candidates`).
+  - `scoring.py`: Position-invariant five-feature scoring (`edge_support` with boundary-coincident vs. unavailable vs. weak/missing edge classification, `rectangularity`, normal-strip `contrast_score`, `angle_score`, and bounded `area_prior_score` eliminating largest-contour bias), config-driven weighted ranking (`score_candidate`, `rank_candidates`), heuristic confidence estimation (`estimate_confidence`) across three tiers (`high >= 0.60`, `intermediate [0.45, 0.60)`, `low < 0.45`), explicit uncertainty flags (`confirmed_clipping`, `ambiguous_boundary_contact`, `low_margin_over_distinct_competitor`, `missing_contrast_evidence`), manual inset fallback (`build_manual_inset_quad`) strictly on zero candidates, and `rank_and_select_document` / `detect_document` orchestrators.
 - **Core CV Engine (`src/` — Stub `__init__.py` Only; Phases 6–8 & 10):**
   - `transformation/`, `enhancement/`, `export/`, `scanner/`.
 - **Frontend Layer (`app/` — Stub `__init__.py` Only; Phase 9):**
@@ -146,6 +148,19 @@ All Phase 0 top-level keys (`project`, `logging`, `preprocessing`, `edge_detecti
   - `src/detection/__init__.py`
   - `docs/PROJECT_STATUS.md`
 
+### Phase 5
+- **Created:**
+  - `src/detection/scoring.py`
+  - `tests/unit/test_scoring.py`
+- **Modified:**
+  - `config.yaml`
+  - `src/utils/config.py`
+  - `src/detection/geometry.py`
+  - `src/detection/__init__.py`
+  - `tests/unit/test_config.py`
+  - `tests/integration/test_detection_pipeline.py`
+  - `docs/PROJECT_STATUS.md`
+
 ---
 
 ## 7. Environment & Verified Dependencies
@@ -165,18 +180,18 @@ All Phase 0 top-level keys (`project`, `logging`, `preprocessing`, `edge_detecti
 
 ---
 
-## 8. Phase 4 Verification & Test Results
+## 8. Phase 5 Verification & Test Results
 
 All checks executed using `python -m pytest` (note: direct `pytest.exe` remains blocked by Windows Application Control):
 
 | Check / Test Suite | Command | Result |
 |---|---|---:|
-| Boundary Detection Unit & Integration (Phase 4) | `python -m pytest tests/unit/test_detection_candidates.py tests/integration/test_detection_pipeline.py` | **29 passed** |
-| Smoke Tests (Baseline) | `python -m pytest -m smoke` | **21 passed** (`265 deselected`) |
-| Unit Tests (Phases 0–4) | `python -m pytest -m unit` | **260 passed** (`26 deselected`) |
-| Integration Tests (Phases 3–4) | `python -m pytest -m integration` | **5 passed** (`281 deselected`) |
-| Full Test Suite | `python -m pytest` | **286 passed** (0 failed, 0 skipped) |
-| CV/UI Import Isolation Check | `python -c "import sys; import src, src.detection; assert 'streamlit' not in sys.modules"` | Exited `0` |
+| Scoring, Config & Detection Integration (Phase 5) | `python -m pytest tests/unit/test_scoring.py tests/unit/test_config.py tests/integration/test_detection_pipeline.py` | **147 passed** |
+| Smoke Tests (Baseline) | `python -m pytest -m smoke` | **21 passed** (`296 deselected`) |
+| Unit Tests (Phases 0–5) | `python -m pytest -m unit` | **287 passed** (`30 deselected`) |
+| Integration Tests (Phases 3–5) | `python -m pytest -m integration` | **9 passed** (`308 deselected`) |
+| Full Test Suite | `python -m pytest` | **317 passed** (0 failed, 0 skipped) |
+| CV/UI Import Isolation Check | `python -c "import sys; import src, src.detection, src.detection.scoring; assert 'streamlit' not in sys.modules"` | Exited `0` |
 | Diff Formatting Check | `git diff --check` | Exited `0` |
 
 ---
@@ -194,13 +209,14 @@ All checks executed using `python -m pytest` (note: direct `pytest.exe` remains 
 ## 10. Known Limitations & Pending Work
 - **Windows Test Runner Policy:** Run tests via `python -m pytest` rather than direct `pytest.exe`.
 - **Documentation Sync:** `README.md` still retains the older 11-phase roadmap table from before Phase 0 audit and is left untouched outside Phase 1 scope (scheduled for Phase 12 or explicit update).
-- **Unimplemented Functional Modules (Phases 5–10):** `src/detection/scoring.py` (Phase 5), `src/detection/corners.py` (Phase 6), `src/transformation`, `src/enhancement`, `src/export`, `src/scanner`, and `app/*` remain pending until their respective phases.
-- **OpenCV Downscaling Raster Offset:** Analytical `PreprocessedFrame` coordinate round-trips achieve `< 1e-9 px` error, whereas `cv2.resize(..., INTER_AREA)` pixel-center sampling introduces a systematic `0.5 * (1 / scale - 1)` full-resolution pixel offset (`~1.35 px` per axis when resizing `4000 px` to `1080 px`). Phase 4 preserves `float64` coordinates to avoid compounding quantization error; Phase 6 must account for this known sub-working-pixel limitation.
+- **Unimplemented Functional Modules (Phases 6–10):** `src/detection/corners.py` (Phase 6), `src/transformation`, `src/enhancement`, `src/export`, `src/scanner`, and `app/*` remain pending until their respective phases.
+- **Heuristic Scoring Calibration:** Phase 5 scoring weights and confidence penalties represent deterministic heuristic defaults; empirical calibration against real project datasets and 50+ personal photos is scheduled for Phase 11.
+- **OpenCV Downscaling Raster Offset:** Analytical `PreprocessedFrame` coordinate round-trips achieve `< 1e-9 px` error, whereas `cv2.resize(..., INTER_AREA)` pixel-center sampling introduces a systematic `0.5 * (1 / scale - 1)` full-resolution pixel offset (`~1.35 px` per axis when resizing `4000 px` to `1080 px`). Phases 4–5 preserve `float64` coordinates to avoid compounding quantization error; Phase 6 must account for this known sub-working-pixel limitation.
 - **Pending Dataset Investigation (Phase 11):** `UVDoc_final.zip`, `DIR300`, `DocReal.zip`, `original.zip`, and the 50+ self-captured annotated photos remain scheduled for Phase 11.
 
 ---
 
 ## 11. Next Planned Phase and Authorization
-- **Completed Phase:** Phase 4 — Document Boundary Detection (Implemented & Verified).
-- **Next Planned Phase:** **Phase 5 — Candidate Ranking and Confidence Estimation** (Not started).
-- **Authorization Status:** Stopped after Phase 4 verification; awaiting explicit user review and approval before beginning Phase 5 or committing changes.
+- **Completed Phase:** Phase 5 — Candidate Ranking and Confidence Estimation (Implemented & Verified).
+- **Next Planned Phase:** **Phase 6 — Corner Ordering and Perspective Transformation** (Not started).
+- **Authorization Status:** Stopped after Phase 5 verification; awaiting explicit user review and approval before beginning Phase 6 or committing changes.

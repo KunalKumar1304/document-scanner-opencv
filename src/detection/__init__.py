@@ -1,4 +1,4 @@
-"""Document boundary and corner detection module (Phase 4 candidate detection)."""
+"""Document boundary and corner detection module (Phases 4–5 candidate detection & scoring)."""
 
 from src.detection.contours import (
     STANDARD_REJECTION_KEYS,
@@ -9,7 +9,9 @@ from src.detection.contours import (
 )
 from src.detection.geometry import (
     BoundaryAnalysisResult,
+    clone_candidate,
     compute_convex_quad_iou,
+    compute_interior_angles_deg,
     compute_quad_cyclic_alignment_distance,
     deduplicate_candidates,
     order_quad_cyclic,
@@ -22,12 +24,32 @@ from src.detection.line_quad import (
     detect_hough_quad_candidates,
     detect_hough_segments,
 )
+from src.detection.scoring import (
+    ConfidenceAssessment,
+    EdgeSupportDetails,
+    analyze_edge_support,
+    build_manual_inset_quad,
+    compute_angle_orthogonality_score,
+    compute_area_prior_score,
+    compute_contrast_score,
+    compute_edge_support,
+    compute_rectangularity_score,
+    detect_document,
+    estimate_confidence,
+    rank_and_select_document,
+    rank_candidates,
+    score_candidate,
+)
 
 __all__ = [
     "STANDARD_REJECTION_KEYS",
     "BoundaryAnalysisResult",
     "CandidateDetectionResult",
+    "EdgeSupportDetails",
+    "ConfidenceAssessment",
     "validate_binary_edge_map",
+    "compute_interior_angles_deg",
+    "clone_candidate",
     "order_quad_cyclic",
     "validate_quad_geometry",
     "compute_quad_cyclic_alignment_distance",
@@ -40,4 +62,16 @@ __all__ = [
     "detect_hough_segments",
     "cluster_dominant_lines",
     "detect_hough_quad_candidates",
+    "analyze_edge_support",
+    "compute_edge_support",
+    "compute_rectangularity_score",
+    "compute_contrast_score",
+    "compute_angle_orthogonality_score",
+    "compute_area_prior_score",
+    "score_candidate",
+    "rank_candidates",
+    "estimate_confidence",
+    "build_manual_inset_quad",
+    "rank_and_select_document",
+    "detect_document",
 ]

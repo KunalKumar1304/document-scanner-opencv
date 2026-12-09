@@ -100,6 +100,11 @@ detection:
       angle_orthogonality: 0.10
       area_prior: 0.10
     ideal_area_ratio_range: [0.08, 0.85]  # Bounded area prior avoiding largest-contour bias
+    edge_support_band_px: 3.0             # Distance-transform support radius in working pixels
+    edge_samples_per_edge: 64             # Edge support sample points per quadrilateral side
+    contrast_strip_offset_px: 6.0         # Inward/outward normal offset from edge in working pixels
+    contrast_strip_width_px: 4.0          # Normal strip sampling width in working pixels
+    contrast_saturation_norm: 64.0        # Photometric difference saturating contrast_score to 1.0
   confidence:
     confident_threshold: 0.60       # Score >= threshold marks detection confident
     review_threshold: 0.45          # Score < threshold flags needs_manual_review
