@@ -39,6 +39,17 @@ _VALID_BORDER_MODES = {"BORDER_REPLICATE", "BORDER_CONSTANT", "BORDER_REFLECT", 
 _DEFAULT_MIN_OUTPUT_DIMENSION = 32
 _DEFAULT_MAX_OUTPUT_DIMENSION = 8192
 _VALID_BLOCK_MODES = {"dynamic", "fixed"}
+_VALID_ENHANCEMENT_MODES = {
+    "original",
+    "grayscale",
+    "clahe",
+    "adaptive_gaussian",
+    "otsu",
+    "brightness_contrast",
+    "shadow_corrected",
+}
+_VALID_ADAPTIVE_METHODS = {"ADAPTIVE_THRESH_GAUSSIAN_C", "ADAPTIVE_THRESH_MEAN_C"}
+_VALID_THRESHOLD_TYPES = {"THRESH_BINARY", "THRESH_BINARY_INV"}
 _VALID_EXPORT_FORMATS = {"png", "jpeg", "pdf"}
 
 
@@ -409,6 +420,13 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
 
     # Enhancement checks
     enh = config["enhancement"]
+    if "default_mode" in enh:
+        _validate_choice(
+            enh["default_mode"],
+            _VALID_ENHANCEMENT_MODES,
+            "enhancement.default_mode",
+        )
+
     adap = _require_dict(enh, "adaptive_threshold", "enhancement.adaptive_threshold")
     _validate_choice(
         adap.get("block_size_mode"),
@@ -430,31 +448,101 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
         raise ConfigurationError(
             "enhancement.adaptive_threshold.block_size_ratio must be a finite number in (0, 1)."
         )
-    if "c_constant" in adap and not _is_number(adap["c_constant"]):
+    if "c_constant" in adap and (
+        not _is_number(adap["c_constant"])
+        or not (-255.0 <= float(adap["c_constant"]) <= 255.0)
+    ):
         raise ConfigurationError(
-            "enhancement.adaptive_threshold.c_constant must be a finite number."
+            "enhancement.adaptive_threshold.c_constant must be a finite number in [-255, 255]."
+        )
+    if "max_value" in adap:
+        adap_max = adap["max_value"]
+        if not _is_int(adap_max) or not (1 <= adap_max <= 255):
+            raise ConfigurationError(
+                "enhancement.adaptive_threshold.max_value must be an integer in [1, 255]."
+            )
+    if "adaptive_method" in adap:
+        _validate_choice(
+            adap["adaptive_method"],
+            _VALID_ADAPTIVE_METHODS,
+            "enhancement.adaptive_threshold.adaptive_method",
+        )
+    if "threshold_type" in adap:
+        _validate_choice(
+            adap["threshold_type"],
+            _VALID_THRESHOLD_TYPES,
+            "enhancement.adaptive_threshold.threshold_type",
         )
 
     shadow = _require_dict(enh, "shadow_correction", "enhancement.shadow_correction")
+    if "enabled_by_default" in shadow and not isinstance(shadow["enabled_by_default"], bool):
+        raise ConfigurationError(
+            "enhancement.shadow_correction.enabled_by_default must be a boolean."
+        )
+    if "dilation_kernel_size" in shadow:
+        dil_k = shadow["dilation_kernel_size"]
+        if not _is_int(dil_k) or dil_k < 1 or dil_k % 2 == 0:
+            raise ConfigurationError(
+                "enhancement.shadow_correction.dilation_kernel_size must be a positive odd integer >= 1."
+            )
     shadow_k = shadow.get("median_blur_ksize")
     if not _is_int(shadow_k) or shadow_k < 3 or shadow_k % 2 == 0:
         raise ConfigurationError(
             "enhancement.shadow_correction.median_blur_ksize must be an odd integer >= 3."
         )
 
-    _optional_dict(enh, "otsu_threshold", "enhancement.otsu_threshold")
+    otsu = _optional_dict(enh, "otsu_threshold", "enhancement.otsu_threshold")
+    if otsu is not None:
+        if "thresh_type" in otsu:
+            _validate_choice(
+                otsu["thresh_type"],
+                _VALID_THRESHOLD_TYPES,
+                "enhancement.otsu_threshold.thresh_type",
+            )
+        if "max_value" in otsu:
+            otsu_max = otsu["max_value"]
+            if not _is_int(otsu_max) or not (1 <= otsu_max <= 255):
+                raise ConfigurationError(
+                    "enhancement.otsu_threshold.max_value must be an integer in [1, 255]."
+                )
+
     clahe = _optional_dict(enh, "clahe", "enhancement.clahe")
-    if clahe is not None and "clip_limit" in clahe:
-        if not _is_number(clahe["clip_limit"]) or float(clahe["clip_limit"]) <= 0.0:
-            raise ConfigurationError("enhancement.clahe.clip_limit must be a finite number > 0.")
+    if clahe is not None:
+        if "clip_limit" in clahe and (
+            not _is_number(clahe["clip_limit"])
+            or not (0.0 < float(clahe["clip_limit"]) <= 100.0)
+        ):
+            raise ConfigurationError(
+                "enhancement.clahe.clip_limit must be a finite number in (0, 100]."
+            )
+        if "tile_grid_size" in clahe:
+            grid = clahe["tile_grid_size"]
+            if not isinstance(grid, (list, tuple)) or len(grid) != 2:
+                raise ConfigurationError(
+                    "enhancement.clahe.tile_grid_size must be a 2-element [columns, rows] sequence."
+                )
+            for item in grid:
+                if not _is_int(item) or item < 1:
+                    raise ConfigurationError(
+                        "enhancement.clahe.tile_grid_size entries must be integers >= 1."
+                    )
+
     bc = _optional_dict(enh, "brightness_contrast", "enhancement.brightness_contrast")
     if bc is not None:
-        if "alpha" in bc and (not _is_number(bc["alpha"]) or float(bc["alpha"]) <= 0.0):
+        if "alpha" in bc and (
+            not _is_number(bc["alpha"])
+            or not (0.0 < float(bc["alpha"]) <= 10.0)
+        ):
             raise ConfigurationError(
-                "enhancement.brightness_contrast.alpha must be a finite number > 0."
+                "enhancement.brightness_contrast.alpha must be a finite number in (0, 10]."
             )
-        if "beta" in bc and not _is_number(bc["beta"]):
-            raise ConfigurationError("enhancement.brightness_contrast.beta must be a finite number.")
+        if "beta" in bc and (
+            not _is_number(bc["beta"])
+            or not (-255.0 <= float(bc["beta"]) <= 255.0)
+        ):
+            raise ConfigurationError(
+                "enhancement.brightness_contrast.beta must be a finite number in [-255, 255]."
+            )
 
     # Export checks
     exp = config["export"]

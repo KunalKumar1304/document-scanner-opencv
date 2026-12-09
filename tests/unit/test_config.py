@@ -403,3 +403,121 @@ def test_validate_config_transformation_bounds_and_partial_compat():
         cfg_mode["transformation"][field] = bad_mode
         with pytest.raises(ConfigurationError, match=field):
             validate_config(cfg_mode)
+
+
+@pytest.mark.unit
+def test_validate_config_enhancement_bounds_and_partial_compat():
+    """Verify Phase 7 enhancement parameter validation bounds and absent-key compatibility."""
+    base = load_config(validate=True)
+
+    # Absent optional enhancement keys remain backward compatible
+    partial = deepcopy(base)
+    partial["enhancement"].pop("default_mode", None)
+    for key in ("c_constant", "max_value", "adaptive_method", "threshold_type"):
+        partial["enhancement"]["adaptive_threshold"].pop(key, None)
+    partial["enhancement"]["otsu_threshold"].pop("thresh_type", None)
+    partial["enhancement"]["clahe"].pop("clip_limit", None)
+    partial["enhancement"]["clahe"].pop("tile_grid_size", None)
+    partial["enhancement"]["brightness_contrast"].pop("alpha", None)
+    partial["enhancement"]["brightness_contrast"].pop("beta", None)
+    partial["enhancement"]["shadow_correction"].pop("enabled_by_default", None)
+    partial["enhancement"]["shadow_correction"].pop("dilation_kernel_size", None)
+    assert validate_config(partial) is partial
+
+    # Invalid default_mode
+    cfg = deepcopy(base)
+    cfg["enhancement"]["default_mode"] = "deep_denoise"
+    with pytest.raises(ConfigurationError, match="default_mode"):
+        validate_config(cfg)
+
+    # Adaptive threshold bounds
+    for bad_c in (-256.0, 256.0, float("nan"), float("inf"), True):
+        cfg = deepcopy(base)
+        cfg["enhancement"]["adaptive_threshold"]["c_constant"] = bad_c
+        with pytest.raises(ConfigurationError, match="c_constant"):
+            validate_config(cfg)
+
+    for bad_max in (0, -1, 256, 255.0, True):
+        cfg = deepcopy(base)
+        cfg["enhancement"]["adaptive_threshold"]["max_value"] = bad_max
+        with pytest.raises(ConfigurationError, match="max_value"):
+            validate_config(cfg)
+
+    cfg = deepcopy(base)
+    cfg["enhancement"]["adaptive_threshold"]["adaptive_method"] = "ADAPTIVE_THRESH_INVALID"
+    with pytest.raises(ConfigurationError, match="adaptive_method"):
+        validate_config(cfg)
+
+    cfg = deepcopy(base)
+    cfg["enhancement"]["adaptive_threshold"]["threshold_type"] = "THRESH_OTSU"
+    with pytest.raises(ConfigurationError, match="threshold_type"):
+        validate_config(cfg)
+
+    # Otsu threshold bounds (including optional max_value)
+    cfg = deepcopy(base)
+    cfg["enhancement"]["otsu_threshold"]["thresh_type"] = "THRESH_TOZERO"
+    with pytest.raises(ConfigurationError, match="otsu_threshold.thresh_type"):
+        validate_config(cfg)
+
+    for bad_otsu_max in (0, 256, True, 128.5):
+        cfg = deepcopy(base)
+        cfg["enhancement"]["otsu_threshold"]["max_value"] = bad_otsu_max
+        with pytest.raises(ConfigurationError, match="otsu_threshold.max_value"):
+            validate_config(cfg)
+
+    cfg_otsu_ok = deepcopy(base)
+    cfg_otsu_ok["enhancement"]["otsu_threshold"]["max_value"] = 255
+    assert validate_config(cfg_otsu_ok) is cfg_otsu_ok
+
+    # CLAHE bounds
+    for bad_clip in (0.0, -1.0, 100.5, float("nan"), True):
+        cfg = deepcopy(base)
+        cfg["enhancement"]["clahe"]["clip_limit"] = bad_clip
+        with pytest.raises(ConfigurationError, match="clip_limit"):
+            validate_config(cfg)
+
+    for bad_grid in ([8], [0, 8], [8, -1], [8.0, 8], [True, 8], "8x8"):
+        cfg = deepcopy(base)
+        cfg["enhancement"]["clahe"]["tile_grid_size"] = bad_grid
+        with pytest.raises(ConfigurationError, match="tile_grid_size"):
+            validate_config(cfg)
+
+    cfg_grid_msg = deepcopy(base)
+    cfg_grid_msg["enhancement"]["clahe"]["tile_grid_size"] = [8]
+    with pytest.raises(ConfigurationError, match=r"\[columns, rows\]"):
+        validate_config(cfg_grid_msg)
+
+    cfg_asym_grid = deepcopy(base)
+    cfg_asym_grid["enhancement"]["clahe"]["tile_grid_size"] = [4, 8]
+    assert validate_config(cfg_asym_grid) is cfg_asym_grid
+
+    # Brightness / contrast bounds
+    for bad_alpha in (0.0, -0.5, 10.1, float("inf"), True):
+        cfg = deepcopy(base)
+        cfg["enhancement"]["brightness_contrast"]["alpha"] = bad_alpha
+        with pytest.raises(ConfigurationError, match="alpha"):
+            validate_config(cfg)
+
+    for bad_beta in (-256.0, 256.0, float("nan"), True):
+        cfg = deepcopy(base)
+        cfg["enhancement"]["brightness_contrast"]["beta"] = bad_beta
+        with pytest.raises(ConfigurationError, match="beta"):
+            validate_config(cfg)
+
+    # Shadow correction bounds
+    cfg = deepcopy(base)
+    cfg["enhancement"]["shadow_correction"]["enabled_by_default"] = "no"
+    with pytest.raises(ConfigurationError, match="enabled_by_default"):
+        validate_config(cfg)
+
+    for bad_dil in (0, -3, 4, 7.0, True):
+        cfg = deepcopy(base)
+        cfg["enhancement"]["shadow_correction"]["dilation_kernel_size"] = bad_dil
+        with pytest.raises(ConfigurationError, match="dilation_kernel_size"):
+            validate_config(cfg)
+
+    for bad_med in (1, -5, 4, 21.0, True):
+        cfg = deepcopy(base)
+        cfg["enhancement"]["shadow_correction"]["median_blur_ksize"] = bad_med
+        with pytest.raises(ConfigurationError, match="median_blur_ksize"):
+            validate_config(cfg)

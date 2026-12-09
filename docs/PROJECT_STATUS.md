@@ -5,7 +5,7 @@
 - **Target OS:** Windows 11 (64-bit)
 - **Python Version:** 3.13.15 (64-bit, system-wide installation)
 - **Authoritative Plan:** `docs/PROJECT_UNDERSTANDING.md`
-- **Last Updated:** 2026-12-09
+- **Last Updated:** 2026-12-10
 
 ---
 
@@ -18,8 +18,9 @@
   - **Phase 4 — Document Boundary Detection** (Completed & Verified)
   - **Phase 5 — Candidate Ranking and Confidence Estimation** (Completed & Verified)
   - **Phase 6 — Corner Ordering and Perspective Transformation** (Completed & Verified)
-- **Next Planned Phase:** **Phase 7 — Image Enhancement** (**Not Started**; awaiting explicit user review and authorization)
-- **Implementation Scope Note:** Foundation utilities (`src/utils/`), exception hierarchy (`src/utils/exceptions.py`), typed pipeline contracts (`src/utils/types.py`), schema-validated central configuration (`config.yaml`), EXIF-aware ingestion and preprocessing (`src/preprocessing/`), classical edge detection (`src/edge_detection/`), morphological operations (`src/morphology/`), classical document boundary detection and ranking (`src/detection/`: `geometry.py`, `contours.py`, `line_quad.py`, `scoring.py`, `corners.py`), and perspective transformation (`src/transformation/`: `geometry.py`, `perspective.py`) are implemented and verified. Remaining CV/UI packages (`enhancement`, `export`, `scanner`, `app/`) remain pending for Phases 7–10.
+  - **Phase 7 — Image Enhancement** (Completed & Verified)
+- **Next Planned Phase:** **Phase 10 — Export and Document Management** *(dependency-ordered before Phase 8 / Phase 9)* (**Not Started**; awaiting explicit user review and authorization)
+- **Implementation Scope Note:** Foundation utilities (`src/utils/`), exception hierarchy (`src/utils/exceptions.py`), typed pipeline contracts (`src/utils/types.py`), schema-validated central configuration (`config.yaml`), EXIF-aware ingestion and preprocessing (`src/preprocessing/`), classical edge detection (`src/edge_detection/`), morphological operations (`src/morphology/`), classical document boundary detection and ranking (`src/detection/`: `geometry.py`, `contours.py`, `line_quad.py`, `scoring.py`, `corners.py`), perspective transformation (`src/transformation/`: `geometry.py`, `perspective.py`), and classical image enhancement (`src/enhancement/`: `filters.py`, `postprocess.py`) are implemented and verified. Remaining CV/UI packages (`export`, `scanner`, `app/`) remain pending for Phases 8–10.
 
 ---
 
@@ -34,7 +35,7 @@
 | **Phase 4** | Document Boundary Detection | **Completed & Verified** |
 | **Phase 5** | Candidate Ranking and Confidence Estimation | **Completed & Verified** |
 | **Phase 6** | Corner Ordering and Perspective Transformation | **Completed & Verified** |
-| **Phase 7** | Image Enhancement | Pending *(Not started)* |
+| **Phase 7** | Image Enhancement | **Completed & Verified** |
 | **Phase 8** | Manual Document Adjustment | Pending |
 | **Phase 9** | Streamlit Application | Pending |
 | **Phase 10** | Export and Document Management | Pending |
@@ -80,8 +81,11 @@ Phase 1 -> Phase 2 -> Phase 3 -> Phase 4 -> Phase 5 -> Phase 6 -> Phase 7 -> Pha
 - **Perspective Transformation (`src/transformation/` — Phase 6 Implemented):**
   - `geometry.py`: Opposing-edge representative mean sizing, per-pair taper ratio (`compute_opposing_edge_taper_ratio`), orientation-aware `auto`/`A4`/`letter` sizing, proportional min/max dimension clamping (`32..8192`), and post-rotation size calculation (`analyze_output_dimensions`, `compute_output_dimensions`).
   - `perspective.py`: Full `float64` RMS-based Hartley-style coordinate normalization (`RMS radius = sqrt(2)`), 8×9 normalized DLT/SVD homography solver with rank/condition/denominator checks in normalized space, `float64` denormalization, `cv2.warpPerspective` execution, lossless `0°/90°/180°/270°` post-warp rotation, atomic `PipelineArtifacts.warped_raw` updates, and strict fallback-state enforcement (`warp_perspective`, `warp_from_detection`).
-- **Core CV Engine (`src/` — Stub `__init__.py` Only; Phases 7–8 & 10):**
-  - `enhancement/`, `export/`, `scanner/`.
+- **Image Enhancement (`src/enhancement/` — Phase 7 Implemented):**
+  - `filters.py`: Classical tonal, contrast, and thresholding filters (`apply_original`, `apply_grayscale`, `apply_clahe` with CIE LAB `L`-channel color preservation and tiny-tile clamping, `apply_adaptive_gaussian` with resolution-scaled odd `compute_adaptive_block_size` and `BORDER_REPLICATE` oversized-block safety, `apply_otsu_threshold`, and LUT-based `apply_brightness_contrast`), strict `{0, 255}` binary invariants, and full effective `EnhancementResult.parameters` recording.
+  - `postprocess.py`: Classical HSV `V`-channel / grayscale background illumination estimation (morphological dilation + `uint8` median blur) and guarded division (`apply_shadow_correction`), polarity-aware connected-component `despeckle_binary` supporting `THRESH_BINARY` and `THRESH_BINARY_INV`, and the unified `enhance_document` orchestrator accepting `np.ndarray` or `TransformationResult` with composable shadow correction and atomic `PipelineArtifacts.stage_timings_ms["enhancement"]` updates.
+- **Core CV Engine (`src/` — Stub `__init__.py` Only; Phases 8 & 10):**
+  - `export/`, `scanner/`.
 - **Frontend Layer (`app/` — Stub `__init__.py` Only; Phase 9):**
   - `app/components/` and `app/pages/` remain strictly isolated from `src/` CV logic; `src/` has zero static or runtime `streamlit` import side effects (verified in `tests/unit/test_contracts.py` via both source inspection and an isolated clean-interpreter subprocess import test).
 - **Research & Dataset Archives (`experiments/`, `results/`, `archives/`):**
@@ -182,6 +186,18 @@ All Phase 0 top-level keys (`project`, `logging`, `preprocessing`, `edge_detecti
   - `tests/unit/test_config.py`
   - `docs/PROJECT_STATUS.md`
 
+### Phase 7
+- **Created:**
+  - `src/enhancement/filters.py`
+  - `src/enhancement/postprocess.py`
+  - `tests/unit/test_enhancement.py`
+  - `tests/integration/test_enhancement_pipeline.py`
+- **Modified:**
+  - `src/utils/config.py`
+  - `src/enhancement/__init__.py`
+  - `tests/unit/test_config.py`
+  - `docs/PROJECT_STATUS.md`
+
 ---
 
 ## 7. Environment & Verified Dependencies
@@ -201,18 +217,18 @@ All Phase 0 top-level keys (`project`, `logging`, `preprocessing`, `edge_detecti
 
 ---
 
-## 8. Phase 6 Verification & Test Results
+## 8. Phase 7 Verification & Test Results
 
 All checks executed using `python -m pytest` (note: direct `pytest.exe` remains blocked by Windows Application Control):
 
 | Check / Test Suite | Command | Result |
 |---|---|---:|
-| Corners, Transformation, Config & Integration (Phase 6) | `python -m pytest tests/unit/test_corners.py tests/unit/test_transformation.py tests/unit/test_config.py tests/integration/test_transformation_pipeline.py` | **148 passed** |
-| Smoke Tests (Baseline) | `python -m pytest -m smoke` | **21 passed** (`330 deselected`) |
-| Unit Tests (Phases 0–6) | `python -m pytest -m unit` | **318 passed** (`33 deselected`) |
-| Integration Tests (Phases 3–6) | `python -m pytest -m integration` | **12 passed** (`339 deselected`) |
-| Full Test Suite | `python -m pytest` | **351 passed** (0 failed, 0 skipped) |
-| CV/UI Import Isolation Check | `python -c "import sys; import src, src.detection, src.transformation; assert 'streamlit' not in sys.modules"` | Exited `0` |
+| Enhancement, Config & Integration (Phase 7) | `python -m pytest tests/unit/test_enhancement.py tests/integration/test_enhancement_pipeline.py tests/unit/test_config.py` | **159 passed** |
+| Smoke Tests (Baseline) | `python -m pytest -m smoke` | **21 passed** (`372 deselected`) |
+| Unit Tests (Phases 0–7) | `python -m pytest -m unit` | **357 passed** (`36 deselected`) |
+| Integration Tests (Phases 3–7) | `python -m pytest -m integration` | **15 passed** (`378 deselected`) |
+| Full Test Suite | `python -m pytest` | **393 passed** (0 failed, 0 skipped) |
+| CV/UI Import Isolation Check | `python -c "import sys; import src, src.enhancement, src.transformation; assert 'streamlit' not in sys.modules"` | Exited `0` |
 | Diff Formatting Check | `git diff --check` | Exited `0` |
 
 ---
@@ -230,7 +246,7 @@ All checks executed using `python -m pytest` (note: direct `pytest.exe` remains 
 ## 10. Known Limitations & Pending Work
 - **Windows Test Runner Policy:** Run tests via `python -m pytest` rather than direct `pytest.exe`.
 - **Documentation Sync:** `README.md` still retains the older 11-phase roadmap table from before Phase 0 audit and is left untouched outside Phase 1 scope (scheduled for Phase 12 or explicit update).
-- **Unimplemented Functional Modules (Phases 7–10):** `src/enhancement`, `src/export`, `src/scanner`, and `app/*` remain pending until their respective phases.
+- **Unimplemented Functional Modules (Phases 8–10):** `src/export`, `src/scanner`, and `app/*` remain pending until their respective phases.
 - **Heuristic Scoring Calibration:** Phase 5 scoring weights and confidence penalties represent deterministic heuristic defaults; empirical calibration against real project datasets and 50+ personal photos is scheduled for Phase 11.
 - **OpenCV Downscaling Raster Offset:** Analytical `PreprocessedFrame` coordinate round-trips achieve `< 1e-9 px` error, whereas `cv2.resize(..., INTER_AREA)` pixel-center sampling introduces a systematic `0.5 * (1 / scale - 1)` full-resolution pixel offset (`~1.35 px` per axis when resizing `4000 px` to `1080 px`). Phase 6 preserves `PreprocessedFrame.map_working_to_full_res` (`"origin"` default in `warp_from_detection`) while exposing explicit `"pixel_center"` mapping in `src/detection/corners.py` for empirical Phase 11 evaluation.
 - **Pending Dataset Investigation (Phase 11):** `UVDoc_final.zip`, `DIR300`, `DocReal.zip`, `original.zip`, and the 50+ self-captured annotated photos remain scheduled for Phase 11.
@@ -238,6 +254,6 @@ All checks executed using `python -m pytest` (note: direct `pytest.exe` remains 
 ---
 
 ## 11. Next Planned Phase and Authorization
-- **Completed Phase:** Phase 6 — Corner Ordering and Perspective Transformation (Implemented & Verified).
-- **Next Planned Phase:** **Phase 7 — Image Enhancement** (Not started).
-- **Authorization Status:** Stopped after Phase 6 verification; awaiting explicit user review and approval before beginning Phase 7 or committing changes.
+- **Completed Phase:** Phase 7 — Image Enhancement (Implemented & Verified).
+- **Next Planned Phase:** **Phase 10 — Export and Document Management** *(dependency-ordered before Phase 8 / Phase 9)* (Not started).
+- **Authorization Status:** Stopped after Phase 7 verification; awaiting explicit user review and approval before beginning the next phase or committing changes.
