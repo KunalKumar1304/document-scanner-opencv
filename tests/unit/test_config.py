@@ -521,3 +521,70 @@ def test_validate_config_enhancement_bounds_and_partial_compat():
         cfg["enhancement"]["shadow_correction"]["median_blur_ksize"] = bad_med
         with pytest.raises(ConfigurationError, match="median_blur_ksize"):
             validate_config(cfg)
+
+
+@pytest.mark.unit
+def test_validate_config_export_bounds_and_partial_compat():
+    """Verify Phase 10 export parameter validation bounds and absent-key compatibility."""
+    base = load_config(validate=True)
+
+    # Absent optional export keys remain backward compatible
+    partial = deepcopy(base)
+    partial["export"].pop("output_dir", None)
+    partial["export"].pop("default_filename_prefix", None)
+    partial["export"]["png"].pop("optimize", None)
+    partial["export"]["jpeg"].pop("optimize", None)
+    partial["export"]["jpeg"].pop("subsampling", None)
+    partial["export"]["pdf"].pop("fit_mode", None)
+    partial["export"]["pdf"].pop("jpeg_quality", None)
+    partial["export"]["pdf"].pop("max_pages", None)
+    assert validate_config(partial) is partial
+
+    # Invalid output_dir
+    for bad_dir in ("", "   ", "exports\x00bad", 123):
+        cfg = deepcopy(base)
+        cfg["export"]["output_dir"] = bad_dir
+        with pytest.raises(ConfigurationError, match="output_dir"):
+            validate_config(cfg)
+
+    # Invalid default_filename_prefix
+    for bad_prefix in ("", "   ", " scan", "sub/scan", "sub\\scan", "scan:1", "scan*", ".", "..", "scan.", 42):
+        cfg = deepcopy(base)
+        cfg["export"]["default_filename_prefix"] = bad_prefix
+        with pytest.raises(ConfigurationError, match="default_filename_prefix"):
+            validate_config(cfg)
+
+    # Invalid PNG/JPEG optimize booleans
+    cfg = deepcopy(base)
+    cfg["export"]["png"]["optimize"] = "yes"
+    with pytest.raises(ConfigurationError, match=r"export\.png\.optimize"):
+        validate_config(cfg)
+
+    cfg = deepcopy(base)
+    cfg["export"]["jpeg"]["optimize"] = 1
+    with pytest.raises(ConfigurationError, match=r"export\.jpeg\.optimize"):
+        validate_config(cfg)
+
+    # Invalid JPEG subsampling (including bool and out-of-range)
+    for bad_sub in (-1, 3, True, False, "4:4:4", [0]):
+        cfg = deepcopy(base)
+        cfg["export"]["jpeg"]["subsampling"] = bad_sub
+        with pytest.raises(ConfigurationError, match=r"export\.jpeg\.subsampling"):
+            validate_config(cfg)
+
+    for valid_sub in (0, 1, 2):
+        cfg = deepcopy(base)
+        cfg["export"]["jpeg"]["subsampling"] = valid_sub
+        assert validate_config(cfg) is cfg
+
+    # Invalid PDF fit_mode
+    for bad_fit in ("fill", "crop", 1, ["contain"]):
+        cfg = deepcopy(base)
+        cfg["export"]["pdf"]["fit_mode"] = bad_fit
+        with pytest.raises(ConfigurationError, match=r"export\.pdf\.fit_mode"):
+            validate_config(cfg)
+
+    for valid_fit in ("contain", "cover", "stretch"):
+        cfg = deepcopy(base)
+        cfg["export"]["pdf"]["fit_mode"] = valid_fit
+        assert validate_config(cfg) is cfg

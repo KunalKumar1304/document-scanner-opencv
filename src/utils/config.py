@@ -51,6 +51,9 @@ _VALID_ENHANCEMENT_MODES = {
 _VALID_ADAPTIVE_METHODS = {"ADAPTIVE_THRESH_GAUSSIAN_C", "ADAPTIVE_THRESH_MEAN_C"}
 _VALID_THRESHOLD_TYPES = {"THRESH_BINARY", "THRESH_BINARY_INV"}
 _VALID_EXPORT_FORMATS = {"png", "jpeg", "pdf"}
+_VALID_PDF_FIT_MODES = {"contain", "cover", "stretch"}
+_VALID_JPEG_SUBSAMPLING = {0, 1, 2}
+_FORBIDDEN_FILENAME_CHARS = frozenset('<>:"/\\|?*')
 
 
 def _is_int(value: Any) -> bool:
@@ -547,6 +550,24 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
     # Export checks
     exp = config["export"]
     _validate_choice(exp.get("default_format"), _VALID_EXPORT_FORMATS, "export.default_format")
+    if "output_dir" in exp:
+        out_dir = exp["output_dir"]
+        if not isinstance(out_dir, str) or not out_dir.strip() or "\x00" in out_dir:
+            raise ConfigurationError("export.output_dir must be a non-empty string.")
+    if "default_filename_prefix" in exp:
+        prefix = exp["default_filename_prefix"]
+        if (
+            not isinstance(prefix, str)
+            or not prefix.strip()
+            or prefix != prefix.strip()
+            or prefix in {".", ".."}
+            or prefix.endswith(".")
+            or any(ord(ch) < 32 or ch in _FORBIDDEN_FILENAME_CHARS for ch in prefix)
+        ):
+            raise ConfigurationError(
+                "export.default_filename_prefix must be a valid non-empty filename prefix "
+                "without path separators or forbidden characters."
+            )
     if not _is_int(exp.get("dpi")) or exp["dpi"] <= 0:
         raise ConfigurationError("export.dpi must be a positive integer.")
 
@@ -554,14 +575,27 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
     png_lvl = png.get("compression_level")
     if not _is_int(png_lvl) or not (0 <= png_lvl <= 9):
         raise ConfigurationError("export.png.compression_level must be an integer in [0, 9].")
+    if "optimize" in png and not isinstance(png["optimize"], bool):
+        raise ConfigurationError("export.png.optimize must be a boolean.")
 
     jpeg = _require_dict(exp, "jpeg", "export.jpeg")
     jpg_q = jpeg.get("quality")
     if not _is_int(jpg_q) or not (1 <= jpg_q <= 100):
         raise ConfigurationError("export.jpeg.quality must be an integer in [1, 100].")
+    if "optimize" in jpeg and not isinstance(jpeg["optimize"], bool):
+        raise ConfigurationError("export.jpeg.optimize must be a boolean.")
+    if "subsampling" in jpeg:
+        _validate_choice(
+            jpeg["subsampling"],
+            _VALID_JPEG_SUBSAMPLING,
+            "export.jpeg.subsampling",
+            message="export.jpeg.subsampling must be 0, 1, or 2.",
+        )
 
     pdf = _require_dict(exp, "pdf", "export.pdf")
     _validate_choice(pdf.get("page_layout"), _VALID_ASPECT_RATIOS, "export.pdf.page_layout")
+    if "fit_mode" in pdf:
+        _validate_choice(pdf["fit_mode"], _VALID_PDF_FIT_MODES, "export.pdf.fit_mode")
     if not _is_int(pdf.get("resolution_dpi")) or pdf["resolution_dpi"] <= 0:
         raise ConfigurationError("export.pdf.resolution_dpi must be a positive integer.")
     if "jpeg_quality" in pdf and (not _is_int(pdf["jpeg_quality"]) or not (1 <= pdf["jpeg_quality"] <= 100)):
