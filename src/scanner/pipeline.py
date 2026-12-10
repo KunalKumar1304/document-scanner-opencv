@@ -37,7 +37,7 @@ from src.detection.scoring import (
     detect_document as run_document_detection,
 )
 from src.edge_detection.canny import CannyResult, detect_canny_edges
-from src.edge_detection.sobel import SobelResult, compute_sobel_gradients
+from src.edge_detection.sobel import SobelResult, detect_sobel_edges
 from src.enhancement.postprocess import enhance_document
 from src.morphology.operations import MorphologyResult, bridge_edge_gaps
 from src.preprocessing.loader import ImageSource
@@ -941,20 +941,39 @@ def _commit_artifacts(
     *,
     preprocessed: PreprocessedFrame | None = None,
     sobel: SobelResult | None = None,
+    clear_sobel: bool = False,
     canny: CannyResult | None = None,
     morphology: MorphologyResult | None = None,
     contour_overlay: np.ndarray | None = None,
     corner_overlay: np.ndarray | None = None,
     warped_raw: np.ndarray | None = None,
     clear_warped_raw: bool = False,
+    reset_downstream: bool = False,
     timings: dict[str, float] | None = None,
 ) -> None:
     """Atomically commit validated outputs to caller-provided PipelineArtifacts."""
     if target is None:
         return
+    if reset_downstream:
+        target.sobel_gx = None
+        target.sobel_gy = None
+        target.sobel_magnitude = None
+        target.sobel_orientation = None
+        target.canny_edges = None
+        target.morphology_edges = None
+        target.contour_overlay = None
+        target.corner_overlay = None
+        target.warped_raw = None
+        target.stage_timings_ms.clear()
     if preprocessed is not None:
         target.preprocessed = preprocessed
-    if sobel is not None:
+    if clear_sobel and sobel is None:
+        target.sobel_gx = None
+        target.sobel_gy = None
+        target.sobel_magnitude = None
+        target.sobel_orientation = None
+        target.stage_timings_ms.pop("sobel", None)
+    elif sobel is not None:
         target.sobel_gx = sobel.gx
         target.sobel_gy = sobel.gy
         target.sobel_magnitude = sobel.magnitude
@@ -1122,6 +1141,7 @@ class DocumentScannerPipeline:
         _commit_artifacts(
             local_art,
             preprocessed=prepared,
+            reset_downstream=True,
             timings={"preprocessing": elapsed_ms},
         )
         self._last_artifacts = local_art
@@ -1149,7 +1169,11 @@ class DocumentScannerPipeline:
         t0 = time.perf_counter()
         scratch_art = PipelineArtifacts(preprocessed=target_frame)
         sobel_res = (
-            compute_sobel_gradients(target_frame, config=self._config, artifacts=scratch_art)
+            detect_sobel_edges(
+                target_frame,
+                config=self._config,
+                artifacts=scratch_art,
+            )
             if include_sobel
             else None
         )
@@ -1226,6 +1250,7 @@ class DocumentScannerPipeline:
             out_art,
             preprocessed=target_frame,
             sobel=sobel_res,
+            clear_sobel=(not include_sobel),
             canny=canny_res,
             morphology=morph_res,
             contour_overlay=scratch_art.contour_overlay,
@@ -1947,6 +1972,7 @@ class DocumentScannerPipeline:
             out_art,
             preprocessed=target_frame,
             sobel=sobel_res,
+            clear_sobel=True,
             canny=canny_res,
             morphology=morph_res,
             contour_overlay=scratch_art.contour_overlay,

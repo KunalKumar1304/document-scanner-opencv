@@ -233,3 +233,28 @@ def test_phase8_manual_recalc_rotate_reenhance_direct_export_integration():
     combined_pdf = mgr.export_pdf_bytes()
     assert combined_pdf.data.startswith(b"%PDF-")
     assert combined_pdf.page_count == 3
+
+
+@pytest.mark.integration
+def test_phase8_detect_document_with_sobel_and_stage_previews():
+    """Verify detect_document(include_sobel=True) populates stage previews end-to-end."""
+    jpeg_bytes = _make_exif6_shadowed_doc_bytes()
+    pipe = DocumentScannerPipeline()
+    artifacts = PipelineArtifacts()
+
+    det = pipe.detect_document(jpeg_bytes, include_sobel=True, artifacts=artifacts)
+    assert det.success is True
+    assert artifacts.sobel_gx is not None
+    assert artifacts.sobel_gy is not None
+    assert artifacts.sobel_magnitude is not None
+    assert artifacts.sobel_orientation is not None
+    assert "sobel" in artifacts.stage_timings_ms
+
+    previews = render_stage_previews(artifacts, max_edge=400, to_rgb=True)
+    assert {
+        "working",
+        "sobel_magnitude",
+        "canny_edges",
+        "morphology_edges",
+        "corner_overlay",
+    }.issubset(previews.keys())

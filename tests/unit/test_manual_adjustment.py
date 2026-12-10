@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 import src.scanner.pipeline as pipeline_mod
+from src.edge_detection.sobel import SobelResult
 from src.scanner import (
     DocumentScannerPipeline,
     ManualValidationResult,
@@ -19,7 +20,13 @@ from src.scanner import (
     render_stage_previews,
     validate_manual_corners,
 )
-from src.utils.exceptions import ConfigurationError, DetectionFailedError, GeometryError, InvalidImageError
+from src.utils.exceptions import (
+    ConfigurationError,
+    DetectionFailedError,
+    GeometryError,
+    ImageLoadError,
+    InvalidImageError,
+)
 from src.utils.types import DetectionResult, ImageMetadata, PipelineArtifacts, PreprocessedFrame, QuadCandidate
 
 
@@ -620,3 +627,189 @@ def test_exhaustive_24_permutations_auto_reorder_canonical_consistency(perm: tup
     assert res.edge_lengths_px is not None and len(res.edge_lengths_px) == 4
     assert res.interior_angles_deg is not None and len(res.interior_angles_deg) == 4
     assert res.taper_ratio is not None and res.taper_ratio > 0.80
+
+
+@pytest.mark.unit
+def test_detect_document_include_sobel_populates_and_clears_artifacts():
+    """Verify detect_document(include_sobel=...) uses detect_sobel_edges and prevents stale artifacts."""
+    scene_a = _make_quad_coded_scene(width=800, height=600)
+    scene_b = _make_quad_coded_scene(width=640, height=480, doc_box=(100, 80, 540, 400))
+    pipe = DocumentScannerPipeline()
+    shared_art = PipelineArtifacts()
+
+    # 1) Default include_sobel=False leaves Sobel artifacts unset
+    det_no_sobel = pipe.detect_document(scene_a, include_sobel=False, artifacts=shared_art)
+    assert det_no_sobel.success is True
+    assert shared_art.sobel_gx is None
+    assert shared_art.sobel_gy is None
+    assert shared_art.sobel_magnitude is None
+    assert shared_art.sobel_orientation is None
+    assert "sobel" not in shared_art.stage_timings_ms
+
+    # 2) Detached helper returns SobelResult when include_sobel=True
+    assert pipe.frame is not None
+    _, detached_sobel, _, _, _, _, _ = pipe._run_detection_detached(
+        pipe.frame,
+        include_sobel=True,
+        fallback_to_manual=None,
+        coordinate_mode="origin",
+    )
+    assert isinstance(detached_sobel, SobelResult)
+
+    # 3) detect_document(include_sobel=True) succeeds, populates artifacts, and preserves detection
+    det_sobel = pipe.detect_document(include_sobel=True, artifacts=shared_art)
+    assert det_sobel.success is True
+    assert det_sobel.confidence == pytest.approx(det_no_sobel.confidence)
+    assert np.allclose(det_sobel.corners_working, det_no_sobel.corners_working)
+    assert np.allclose(det_sobel.corners_full_res, det_no_sobel.corners_full_res)
+
+    expected_shape_a = pipe.frame.padded_shape
+    for target_art in (shared_art, pipe.last_artifacts):
+        assert target_art is not None
+        assert target_art.sobel_gx is not None and target_art.sobel_gx.shape == expected_shape_a
+        assert target_art.sobel_gy is not None and target_art.sobel_gy.shape == expected_shape_a
+        assert (
+            target_art.sobel_magnitude is not None
+            and target_art.sobel_magnitude.shape == expected_shape_a
+            and target_art.sobel_magnitude.dtype == np.uint8
+        )
+        assert (
+            target_art.sobel_orientation is not None
+            and target_art.sobel_orientation.shape == expected_shape_a
+            and target_art.sobel_orientation.dtype == np.float32
+        )
+        assert "sobel" in target_art.stage_timings_ms
+    assert "sobel_magnitude" in render_stage_previews(shared_art, max_edge=200, to_rgb=True)
+
+    # 4) Invalid include_sobel and failed new-source detect_document keep Sobel artifacts intact
+    prev_mag_snapshot = shared_art.sobel_magnitude.copy()
+    prev_sobel_ms = shared_art.stage_timings_ms["sobel"]
+    with pytest.raises(ConfigurationError, match="include_sobel"):
+        pipe.detect_document(include_sobel="yes", artifacts=shared_art)  # type: ignore[arg-type]
+    with pytest.raises(ImageLoadError):
+        pipe.detect_document(b"not-a-valid-image", include_sobel=True, artifacts=shared_art)
+    assert np.array_equal(shared_art.sobel_magnitude, prev_mag_snapshot)
+    assert shared_art.stage_timings_ms["sobel"] == prev_sobel_ms
+
+    # 5) Downstream recalculate_from_corners, rotate, and re_enhance preserve Sobel artifacts
+    assert det_sobel.corners_working is not None
+    pipe.recalculate_from_corners(
+        det_sobel.corners_working,
+        enhancement_mode="original",
+        artifacts=shared_art,
+    )
+    assert np.array_equal(shared_art.sobel_magnitude, prev_mag_snapshot)
+    assert shared_art.stage_timings_ms["sobel"] == prev_sobel_ms
+    pipe.rotate(90, artifacts=shared_art)
+    assert np.array_equal(shared_art.sobel_magnitude, prev_mag_snapshot)
+    assert shared_art.stage_timings_ms["sobel"] == prev_sobel_ms
+    pipe.re_enhance(mode="otsu", artifacts=shared_art)
+    assert np.array_equal(shared_art.sobel_magnitude, prev_mag_snapshot)
+    assert shared_art.stage_timings_ms["sobel"] == prev_sobel_ms
+
+    # 6) Repeated detection with include_sobel=False clears stale Sobel artifacts on shared_art
+    det_cleared = pipe.detect_document(include_sobel=False, artifacts=shared_art)
+    assert det_cleared.success is True
+    for target_art in (shared_art, pipe.last_artifacts):
+        assert target_art is not None
+        assert target_art.sobel_gx is None
+        assert target_art.sobel_gy is None
+        assert target_art.sobel_magnitude is None
+        assert target_art.sobel_orientation is None
+        assert "sobel" not in target_art.stage_timings_ms
+
+    # 7) Repeated detection on a differently sized image replaces Sobel shapes cleanly
+    det_b = pipe.detect_document(scene_b, include_sobel=True, artifacts=shared_art)
+    assert det_b.success is True
+    assert pipe.frame is not None
+    expected_shape_b = pipe.frame.padded_shape
+    assert expected_shape_b != expected_shape_a
+    assert shared_art.sobel_magnitude is not None
+    assert shared_art.sobel_magnitude.shape == expected_shape_b
+
+    # 8) Automatic scan() after Sobel detection clears stale Sobel artifacts on shared_art
+    scan_res = pipe.scan(enhancement_mode="original", artifacts=shared_art)
+    assert scan_res.warped_image is not None
+    assert shared_art.sobel_gx is None
+    assert shared_art.sobel_magnitude is None
+    assert "sobel" not in shared_art.stage_timings_ms
+
+    # 9) prepare() with a new image clears all stale downstream artifacts & timings on shared_art
+    pipe.detect_document(scene_a, include_sobel=True, artifacts=shared_art)
+    assert shared_art.sobel_magnitude is not None
+    pipe.prepare(scene_b, artifacts=shared_art)
+    assert shared_art.sobel_gx is None
+    assert shared_art.sobel_magnitude is None
+    assert shared_art.canny_edges is None
+    assert shared_art.morphology_edges is None
+    assert shared_art.contour_overlay is None
+    assert shared_art.corner_overlay is None
+    assert shared_art.warped_raw is None
+    assert set(shared_art.stage_timings_ms.keys()) == {"preprocessing"}
+
+
+@pytest.mark.unit
+def test_prepare_resets_all_downstream_artifacts_and_preserves_atomicity():
+    """Verify prepare() clears every downstream artifact/timing on success and preserves on failure."""
+    scene_a = _make_quad_coded_scene(width=800, height=600)
+    scene_b = _make_quad_coded_scene(width=640, height=480, doc_box=(100, 80, 540, 400))
+    pipe = DocumentScannerPipeline()
+    shared_art = PipelineArtifacts()
+
+    det = pipe.detect_document(scene_a, include_sobel=True, artifacts=shared_art)
+    assert det.success is True and det.corners_working is not None
+    scan_res = pipe.recalculate_from_corners(
+        det.corners_working,
+        enhancement_mode="otsu",
+        artifacts=shared_art,
+    )
+    assert scan_res.warped_image is not None
+
+    # All upstream & downstream artifact fields and multiple stage timings are populated
+    assert shared_art.preprocessed is not None
+    assert shared_art.sobel_gx is not None
+    assert shared_art.sobel_gy is not None
+    assert shared_art.sobel_magnitude is not None
+    assert shared_art.sobel_orientation is not None
+    assert shared_art.canny_edges is not None
+    assert shared_art.morphology_edges is not None
+    assert shared_art.contour_overlay is not None
+    assert shared_art.corner_overlay is not None
+    assert shared_art.warped_raw is not None
+    assert {"sobel", "canny", "morphology", "transformation", "enhancement", "scanner_total"}.issubset(
+        shared_art.stage_timings_ms.keys()
+    )
+
+    prev_frame = pipe.frame
+    prev_scan = pipe.last_scan_result
+    prev_canny = shared_art.canny_edges.copy()
+    prev_warped = shared_art.warped_raw.copy()
+    prev_timings = dict(shared_art.stage_timings_ms)
+
+    # Failed prepare() must leave pipeline state and caller-owned artifacts untouched
+    with pytest.raises(ImageLoadError):
+        pipe.prepare(b"corrupt-image-bytes", artifacts=shared_art)
+
+    assert pipe.frame is prev_frame
+    assert pipe.last_scan_result is prev_scan
+    assert shared_art.preprocessed is prev_frame
+    assert np.array_equal(shared_art.canny_edges, prev_canny)
+    assert np.array_equal(shared_art.warped_raw, prev_warped)
+    assert shared_art.stage_timings_ms == prev_timings
+
+    # Successful prepare() with a new image clears all downstream artifacts & obsolete timings
+    new_frame = pipe.prepare(scene_b, artifacts=shared_art)
+    assert pipe.frame is new_frame
+    assert pipe.last_scan_result is None
+    assert shared_art.preprocessed is new_frame
+    assert shared_art.sobel_gx is None
+    assert shared_art.sobel_gy is None
+    assert shared_art.sobel_magnitude is None
+    assert shared_art.sobel_orientation is None
+    assert shared_art.canny_edges is None
+    assert shared_art.morphology_edges is None
+    assert shared_art.contour_overlay is None
+    assert shared_art.corner_overlay is None
+    assert shared_art.warped_raw is None
+    assert set(shared_art.stage_timings_ms.keys()) == {"preprocessing"}
+    assert shared_art.stage_timings_ms["preprocessing"] >= 0.0
