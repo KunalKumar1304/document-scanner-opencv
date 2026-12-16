@@ -1,0 +1,289 @@
+# ==============================================================================
+# Document Scanner - Phase 11 Exp2 Canny Parameter Sensitivity Configuration
+# ==============================================================================
+# Evaluates 19 Canny parameter configurations across three structured groups:
+#   Group A (3): Fixed hysteresis threshold pairs (low, high)
+#   Group B (10): Adaptive median sigma (0.20..0.55) x multi_channel_fusion (F/T)
+#   Group C (6): Adaptive Otsu + multi_channel_fusion=true x aperture (3,5,7) x L2 (F/T)
+# Gaussian blur (preprocessing.gaussian_blur), morphology, contours/Hough, and
+# Phase 5 scoring weights/thresholds remain strictly controlled at config.yaml defaults.
+
+experiment_id: "exp2_canny_parameters"
+objective: "Quantify Canny hyperparameter sensitivity (fixed thresholds, adaptive-median sigma x multi-channel fusion, aperture_size x l2_gradient) on document localization and runtime via native DocumentScannerPipeline."
+independent_variable: "canny_parameter_arm"
+controlled_variables:
+  - "preprocessing.max_dimension"
+  - "preprocessing.border_padding_px"
+  - "preprocessing.gaussian_blur"
+  - "morphology"
+  - "detection.contours_and_hough"
+  - "detection.scoring.weights"
+  - "detection.confidence"
+  - "evaluator.metrics"
+
+dataset:
+  manifest_path: "results/metrics/personal_dataset_manifest.json"
+  verify_manifest: true
+  expected_dataset_version: "1.0.0"
+  max_upload_size_mb: 100.0
+  coordinate_mode: "origin"
+  bounds_tolerance_px: 1.0
+
+output:
+  metrics_dir: "results/metrics/exp2"
+  plot_path: "results/plots/exp2_canny_sensitivity.png"
+  comparisons_dir: "results/comparisons/exp2_edge_maps"
+
+evaluator:
+  iou_thresholds:
+    - 0.75
+    - 0.85
+    - 0.90
+  confidence_bins:
+    - 0.00
+    - 0.30
+    - 0.45
+    - 0.60
+    - 0.75
+    - 0.90
+    - 1.00
+  stratification_fields:
+    - "document_orientation_deg"
+    - "position_category"
+    - "lighting_condition"
+    - "background_type"
+    - "exif_stratum"
+    - "touches_boundary"
+    - "aspect_category"
+
+baseline_arm_id: "canny_median_multi_s033"
+exp1_reference_arm_id: "canny_otsu_multi_ap3_l1"
+
+arms:
+  # --- Group A: Fixed Hysteresis Thresholds (3) ---
+  - arm_id: "canny_fixed_sensitive"
+    group: "A_fixed_thresholds"
+    label: "Canny Fixed (30, 100) Single-Channel"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "fixed"
+      multi_channel_fusion: false
+      low_threshold: 30
+      high_threshold: 100
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_fixed_default"
+    group: "A_fixed_thresholds"
+    label: "Canny Fixed (50, 150) Default Single-Channel"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "fixed"
+      multi_channel_fusion: false
+      low_threshold: 50
+      high_threshold: 150
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_fixed_strict"
+    group: "A_fixed_thresholds"
+    label: "Canny Fixed (75, 200) Strict Single-Channel"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "fixed"
+      multi_channel_fusion: false
+      low_threshold: 75
+      high_threshold: 200
+      aperture_size: 3
+      l2_gradient: false
+
+  # --- Group B: Adaptive Median Sigma x Multi-Channel Fusion (10) ---
+  - arm_id: "canny_median_single_s020"
+    group: "B_sigma_x_fusion"
+    label: "Canny Adaptive Median Single (sigma=0.20)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_median"
+      multi_channel_fusion: false
+      sigma: 0.20
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_median_single_s025"
+    group: "B_sigma_x_fusion"
+    label: "Canny Adaptive Median Single (sigma=0.25)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_median"
+      multi_channel_fusion: false
+      sigma: 0.25
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_median_single_s033"
+    group: "B_sigma_x_fusion"
+    label: "Canny Adaptive Median Single (sigma=0.33)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_median"
+      multi_channel_fusion: false
+      sigma: 0.33
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_median_single_s045"
+    group: "B_sigma_x_fusion"
+    label: "Canny Adaptive Median Single (sigma=0.45)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_median"
+      multi_channel_fusion: false
+      sigma: 0.45
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_median_single_s055"
+    group: "B_sigma_x_fusion"
+    label: "Canny Adaptive Median Single (sigma=0.55)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_median"
+      multi_channel_fusion: false
+      sigma: 0.55
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_median_multi_s020"
+    group: "B_sigma_x_fusion"
+    label: "Canny Adaptive Median Multi-Channel (sigma=0.20)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_median"
+      multi_channel_fusion: true
+      sigma: 0.20
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_median_multi_s025"
+    group: "B_sigma_x_fusion"
+    label: "Canny Adaptive Median Multi-Channel (sigma=0.25)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_median"
+      multi_channel_fusion: true
+      sigma: 0.25
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_median_multi_s033"
+    group: "B_sigma_x_fusion"
+    label: "Canny Adaptive Median Multi-Channel (sigma=0.33, Default Baseline)"
+    is_baseline: true
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_median"
+      multi_channel_fusion: true
+      sigma: 0.33
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_median_multi_s045"
+    group: "B_sigma_x_fusion"
+    label: "Canny Adaptive Median Multi-Channel (sigma=0.45)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_median"
+      multi_channel_fusion: true
+      sigma: 0.45
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_median_multi_s055"
+    group: "B_sigma_x_fusion"
+    label: "Canny Adaptive Median Multi-Channel (sigma=0.55)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_median"
+      multi_channel_fusion: true
+      sigma: 0.55
+      aperture_size: 3
+      l2_gradient: false
+
+  # --- Group C: Aperture Size x L2 Gradient on Exp1 Winning Mode (6) ---
+  - arm_id: "canny_otsu_multi_ap3_l1"
+    group: "C_aperture_x_l2"
+    label: "Canny Adaptive Otsu Multi-Channel (ap=3, L1, Exp1 Reference)"
+    is_baseline: false
+    is_exp1_reference: true
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_otsu_multi_ap3_l2"
+    group: "C_aperture_x_l2"
+    label: "Canny Adaptive Otsu Multi-Channel (ap=3, L2)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 3
+      l2_gradient: true
+
+  - arm_id: "canny_otsu_multi_ap5_l1"
+    group: "C_aperture_x_l2"
+    label: "Canny Adaptive Otsu Multi-Channel (ap=5, L1)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 5
+      l2_gradient: false
+
+  - arm_id: "canny_otsu_multi_ap5_l2"
+    group: "C_aperture_x_l2"
+    label: "Canny Adaptive Otsu Multi-Channel (ap=5, L2)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 5
+      l2_gradient: true
+
+  - arm_id: "canny_otsu_multi_ap7_l1"
+    group: "C_aperture_x_l2"
+    label: "Canny Adaptive Otsu Multi-Channel (ap=7, L1)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 7
+      l2_gradient: false
+
+  - arm_id: "canny_otsu_multi_ap7_l2"
+    group: "C_aperture_x_l2"
+    label: "Canny Adaptive Otsu Multi-Channel (ap=7, L2)"
+    is_baseline: false
+    is_exp1_reference: false
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 7
+      l2_gradient: true

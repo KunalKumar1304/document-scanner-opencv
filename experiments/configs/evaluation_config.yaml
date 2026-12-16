@@ -1,0 +1,134 @@
+# ==============================================================================
+# Document Scanner - Phase 11 Reproducible Evaluation Configuration
+# ==============================================================================
+# Preserves all default pipeline thresholds and Phase 5 scoring weights in
+# config.yaml. Authoritative Exp1-Exp6 parameter grids are pending formal
+# step-level specification and are explicitly marked without fabricating values.
+
+manifest_path: "results/metrics/personal_dataset_manifest.json"
+verify_manifest: true
+expected_dataset_version: "1.0.0"
+output_dir: "results/metrics/evaluation"
+
+iou_thresholds:
+  - 0.75
+  - 0.85
+  - 0.90
+
+confidence_bins:
+  - 0.00
+  - 0.30
+  - 0.45
+  - 0.60
+  - 0.75
+  - 0.90
+  - 1.00
+
+stratification_fields:
+  - "document_orientation_deg"
+  - "position_category"
+  - "lighting_condition"
+  - "background_type"
+  - "exif_stratum"
+  - "touches_boundary"
+  - "aspect_category"
+
+max_upload_size_mb: 100.0
+include_sobel: false
+run_full_scan: false
+enhance_on_scan: true
+coordinate_mode: "origin"
+bounds_tolerance_px: 1.0
+
+experiments:
+  baseline:
+    status: "ready"
+    objective: "Quantify unmodified default pipeline accuracy, confidence calibration, and CPU runtime on the frozen 60-image baseline."
+    independent_variable: "none (authoritative config.yaml defaults)"
+    controlled_variables:
+      - "preprocessing.max_dimension"
+      - "preprocessing.border_padding_px"
+      - "edge_detection.canny"
+      - "morphology"
+      - "detection.scoring.weights"
+      - "detection.confidence"
+    config_overrides: {}
+    dataset_manifest_version: "1.0.0"
+    result_subdir: "baseline"
+
+  exp1:
+    status: "ready"
+    objective: "Compare Sobel, Canny (fixed, adaptive median, adaptive Otsu, single vs. multi-channel), and Canny+Sobel binary edge extractors under experiments/exp1_edge_detection."
+    independent_variable: "edge_detector_arm (8 approved arms in experiments/configs/exp1_edge_detection.yaml)"
+    controlled_variables:
+      - "preprocessing"
+      - "morphology"
+      - "detection"
+    config_overrides: {}
+    dataset_manifest_version: "1.0.0"
+    result_subdir: "exp1_edge_detection"
+
+  exp2:
+    status: "ready"
+    objective: "Quantify Canny parameter sensitivity (fixed thresholds, adaptive-median sigma x multi-channel fusion, aperture_size x l2_gradient) under experiments/exp2_canny_parameters."
+    independent_variable: "canny_parameter_arm (19 approved arms in experiments/configs/exp2_canny_parameters.yaml)"
+    controlled_variables:
+      - "preprocessing"
+      - "morphology"
+      - "detection"
+    config_overrides: {}
+    dataset_manifest_version: "1.0.0"
+    result_subdir: "exp2_canny_parameters"
+
+  exp3:
+    status: "ready"
+    objective: "Quantify Gaussian blur kernel size, isotropic sigma, anisotropic smoothing, and Otsu-mode kernel sensitivity under experiments/exp3_blur_parameters."
+    independent_variable: "gaussian_blur_arm (16 approved arms in experiments/configs/exp3_blur_parameters.yaml)"
+    controlled_variables:
+      - "preprocessing.max_dimension"
+      - "edge_detection.canny.sigma"
+      - "morphology"
+      - "detection"
+    config_overrides: {}
+    dataset_manifest_version: "1.0.0"
+    result_subdir: "exp3_blur_parameters"
+
+  exp4:
+    status: "ready"
+    objective: "Quantify morphological kernel shape (RECT, ELLIPSE, CROSS), kernel size ([3,3]..[9,9]), operation type (identity, close, dilate, open, erode, close->open), and iteration count under experiments/exp4_morphology."
+    independent_variable: "morphology_arm (21 approved arms in experiments/configs/exp4_morphology.yaml)"
+    controlled_variables:
+      - "preprocessing.max_dimension"
+      - "edge_detection.canny.sigma"
+      - "detection"
+    config_overrides: {}
+    dataset_manifest_version: "1.0.0"
+    result_subdir: "exp4_morphology"
+
+  exp5:
+    status: "ready"
+    objective: "Evaluate Phase 7 enhancement & thresholding sensitivity (22 Track A configs across GT-warped Personal & unwarped SmartDoc-QA stress frames) and working-frame pre-detection conditioning (6 Track B configs) under experiments/exp5_thresholding."
+    independent_variable: "enhancement_thresholding_and_conditioning_arm (28 approved arms in experiments/configs/exp5_thresholding.yaml)"
+    controlled_variables:
+      - "preprocessing.max_dimension"
+      - "preprocessing.border_padding_px"
+      - "edge_detection.canny.sigma"
+      - "morphology"
+      - "detection"
+    config_overrides: {}
+    dataset_manifest_version: "1.0.0"
+    result_subdir: "exp5_thresholding"
+
+  exp6:
+    status: "ready"
+    objective: "Phase 5 candidate scoring weight tuning, grouped nested cross-validation, oracle candidate ceiling analysis, and decoupled threshold sensitivity across Exp3 and Exp5 pre-CLAHE front-ends under experiments/exp6_detection_evaluation."
+    independent_variable: "detection.scoring.weights (5 full pipeline executions + 300 cached-feature simplex weight evaluations per tuned front-end in experiments/configs/exp6_detection_evaluation.yaml)"
+    controlled_variables:
+      - "preprocessing.max_dimension"
+      - "preprocessing.border_padding_px"
+      - "morphology"
+      - "detection.contours_and_hough"
+      - "detection.scoring.features"
+    config_overrides: {}
+    dataset_manifest_version: "1.0.0"
+    result_subdir: "exp6_detection_evaluation"

@@ -1,0 +1,466 @@
+# ==============================================================================
+# Document Scanner - Phase 11 Exp5 Enhancement & Thresholding Sensitivity Config
+# ==============================================================================
+# Two-track experiment preserving production src/, config.yaml, and Phase 5
+# scoring weights untouched:
+#   Track A (22 arms): Post-warp Phase 7 Enhancement & Thresholding across:
+#     - 56 GT-warped standard Personal Dataset images (fixed ref paper mask)
+#     - 60 direct unwarped SmartDoc-QA stress frames (streamed read-only)
+#     Groups: A1 controls (2), A2 CLAHE (4), A3 Adaptive Gaussian (5),
+#             A4 Otsu (3), A5 Shadow Correction (3), A6 Combined Chains (5)
+#   Track B (6 arms): Pre-detection working-frame conditioning probe on frozen
+#     60-image Personal Dataset (56 standard + 4 clipped) via local preprocessing
+#     adapter inserting CLAHE / Shadow Correction strictly after resize and
+#     before border padding -> grayscale -> Gaussian blur -> Canny.
+# Note: brightness_contrast is explicitly excluded (manual UI exposure LUT).
+
+experiment_id: "exp5_thresholding"
+objective: "Evaluate Phase 7 enhancement & thresholding sensitivity (Track A: CLAHE, Adaptive Gaussian, Otsu, Shadow Correction, and combined chains) and working-resolution pre-detection conditioning (Track B) without modifying production pipeline code."
+independent_variable: "enhancement_thresholding_and_conditioning_arm"
+controlled_variables:
+  - "preprocessing.max_dimension"
+  - "preprocessing.border_padding_px"
+  - "preprocessing.bilateral_filter.enabled"
+  - "edge_detection.canny.sigma"
+  - "morphology"
+  - "detection.contours_and_hough"
+  - "detection.scoring.weights"
+  - "detection.confidence"
+  - "transformation"
+
+dataset:
+  manifest_path: "results/metrics/personal_dataset_manifest.json"
+  verify_manifest: true
+  expected_dataset_version: "1.0.0"
+  max_upload_size_mb: 100.0
+  coordinate_mode: "origin"
+  bounds_tolerance_px: 1.0
+  smartdoc_qa_zip: "archives/Dataset SmartDoc-QA.zip"
+  smartdoc_qa_sample_count: 60
+  smartdoc_qa_max_member_bytes: 33554432
+  smartdoc_qa_max_pixels: 80000000
+  defer_external_x3: true
+
+output:
+  metrics_dir: "results/metrics/exp5"
+  plot_path: "results/plots/exp5_enhancement_sensitivity.png"
+  comparisons_dir: "results/comparisons/exp5_enhancements"
+
+evaluator:
+  iou_thresholds:
+    - 0.75
+    - 0.85
+    - 0.90
+  confidence_bins:
+    - 0.00
+    - 0.30
+    - 0.45
+    - 0.60
+    - 0.75
+    - 0.90
+    - 1.00
+  stratification_fields:
+    - "document_orientation_deg"
+    - "position_category"
+    - "lighting_condition"
+    - "background_type"
+    - "exif_stratum"
+    - "touches_boundary"
+    - "aspect_category"
+
+track_a_continuous_baseline_id: "enh_original"
+track_a_binary_baseline_id: "enh_adap_dyn_c10"
+track_b_baseline_id: "det_native_baseline"
+track_b_exp3_reference_id: "det_exp3_otsu_k3_ref"
+
+historical_references:
+  exp1_canny_multi_adaptive_otsu:
+    mean_iou: 0.7902
+    acc_at_0_85: 0.7143
+    mean_corner_error_px: 382.61
+    total_pipeline_mean_ms: 56.37
+  exp2_canny_median_multi_s055:
+    mean_iou: 0.7692
+    acc_at_0_85: 0.6429
+    total_pipeline_mean_ms: 73.41
+  exp3_blur_otsu_k3_auto:
+    mean_iou: 0.8534
+    acc_at_0_85: 0.7500
+    valid_detection_rate: 1.0000
+    mean_corner_error_px: 250.28
+    total_pipeline_mean_ms: 61.06
+  exp4_morph_otsu_k3_close_rect_5_i2:
+    mean_iou: 0.8534
+    acc_at_0_85: 0.7500
+    valid_detection_rate: 1.0000
+    mean_corner_error_px: 250.28
+    total_pipeline_mean_ms: 56.53
+
+track_a_arms:
+  # --- Group A1: Tonal & Passthrough Baselines (2) ---
+  - arm_id: "enh_original"
+    group: "A1_controls"
+    label: "Passthrough Original BGR"
+    mode: "original"
+    is_binary: false
+    steps:
+      - op: "original"
+
+  - arm_id: "enh_grayscale"
+    group: "A1_controls"
+    label: "Grayscale Luminance"
+    mode: "grayscale"
+    is_binary: false
+    steps:
+      - op: "grayscale"
+
+  # --- Group A2: CLAHE Sensitivity (4) ---
+  - arm_id: "enh_clahe_c2_g8"
+    group: "A2_clahe"
+    label: "CLAHE Default (clip=2.0, grid=[8,8], LAB-L)"
+    mode: "clahe"
+    is_binary: false
+    steps:
+      - op: "clahe"
+        clip_limit: 2.0
+        tile_grid_size: [8, 8]
+        preserve_color: true
+
+  - arm_id: "enh_clahe_c4_g8"
+    group: "A2_clahe"
+    label: "CLAHE Strong Clip (clip=4.0, grid=[8,8], LAB-L)"
+    mode: "clahe"
+    is_binary: false
+    steps:
+      - op: "clahe"
+        clip_limit: 4.0
+        tile_grid_size: [8, 8]
+        preserve_color: true
+
+  - arm_id: "enh_clahe_c1_g8"
+    group: "A2_clahe"
+    label: "CLAHE Gentle Clip (clip=1.0, grid=[8,8], LAB-L)"
+    mode: "clahe"
+    is_binary: false
+    steps:
+      - op: "clahe"
+        clip_limit: 1.0
+        tile_grid_size: [8, 8]
+        preserve_color: true
+
+  - arm_id: "enh_clahe_c2_g16"
+    group: "A2_clahe"
+    label: "CLAHE Fine Grid (clip=2.0, grid=[16,16], LAB-L)"
+    mode: "clahe"
+    is_binary: false
+    steps:
+      - op: "clahe"
+        clip_limit: 2.0
+        tile_grid_size: [16, 16]
+        preserve_color: true
+
+  # --- Group A3: Adaptive Gaussian Thresholding (5) ---
+  - arm_id: "enh_adap_dyn_c10"
+    group: "A3_adaptive_gaussian"
+    label: "Adaptive Gaussian Default (dynamic, C=10, THRESH_BINARY)"
+    mode: "adaptive_gaussian"
+    is_binary: true
+    steps:
+      - op: "adaptive_gaussian"
+        block_size_mode: "dynamic"
+        block_size_ratio: 0.025
+        min_block_size: 11
+        max_block_size: 101
+        c_constant: 10.0
+        adaptive_method: "ADAPTIVE_THRESH_GAUSSIAN_C"
+        threshold_type: "THRESH_BINARY"
+
+  - arm_id: "enh_adap_dyn_c5"
+    group: "A3_adaptive_gaussian"
+    label: "Adaptive Gaussian Sensitive (dynamic, C=5, THRESH_BINARY)"
+    mode: "adaptive_gaussian"
+    is_binary: true
+    steps:
+      - op: "adaptive_gaussian"
+        block_size_mode: "dynamic"
+        block_size_ratio: 0.025
+        min_block_size: 11
+        max_block_size: 101
+        c_constant: 5.0
+        adaptive_method: "ADAPTIVE_THRESH_GAUSSIAN_C"
+        threshold_type: "THRESH_BINARY"
+
+  - arm_id: "enh_adap_dyn_c15"
+    group: "A3_adaptive_gaussian"
+    label: "Adaptive Gaussian Clean (dynamic, C=15, THRESH_BINARY)"
+    mode: "adaptive_gaussian"
+    is_binary: true
+    steps:
+      - op: "adaptive_gaussian"
+        block_size_mode: "dynamic"
+        block_size_ratio: 0.025
+        min_block_size: 11
+        max_block_size: 101
+        c_constant: 15.0
+        adaptive_method: "ADAPTIVE_THRESH_GAUSSIAN_C"
+        threshold_type: "THRESH_BINARY"
+
+  - arm_id: "enh_adap_fix15_c10"
+    group: "A3_adaptive_gaussian"
+    label: "Adaptive Gaussian Fixed Block 15 (C=10, THRESH_BINARY)"
+    mode: "adaptive_gaussian"
+    is_binary: true
+    steps:
+      - op: "adaptive_gaussian"
+        block_size_mode: "fixed"
+        block_size: 15
+        c_constant: 10.0
+        adaptive_method: "ADAPTIVE_THRESH_GAUSSIAN_C"
+        threshold_type: "THRESH_BINARY"
+
+  - arm_id: "enh_adap_fix51_c10"
+    group: "A3_adaptive_gaussian"
+    label: "Adaptive Gaussian Fixed Block 51 (C=10, THRESH_BINARY)"
+    mode: "adaptive_gaussian"
+    is_binary: true
+    steps:
+      - op: "adaptive_gaussian"
+        block_size_mode: "fixed"
+        block_size: 51
+        c_constant: 10.0
+        adaptive_method: "ADAPTIVE_THRESH_GAUSSIAN_C"
+        threshold_type: "THRESH_BINARY"
+
+  # --- Group A4: Global Otsu Thresholding (3) ---
+  - arm_id: "enh_otsu_raw"
+    group: "A4_otsu"
+    label: "Otsu Unblurred (THRESH_BINARY)"
+    mode: "otsu"
+    is_binary: true
+    steps:
+      - op: "otsu"
+        thresh_type: "THRESH_BINARY"
+
+  - arm_id: "enh_otsu_blur_k3"
+    group: "A4_otsu"
+    label: "Gaussian Blur k=[3,3] -> Otsu (THRESH_BINARY)"
+    mode: "otsu_blur"
+    is_binary: true
+    steps:
+      - op: "gaussian_blur"
+        ksize: [3, 3]
+        sigma_x: 0.0
+        sigma_y: 0.0
+      - op: "otsu"
+        thresh_type: "THRESH_BINARY"
+
+  - arm_id: "enh_otsu_blur_k5"
+    group: "A4_otsu"
+    label: "Gaussian Blur k=[5,5] -> Otsu (THRESH_BINARY)"
+    mode: "otsu_blur"
+    is_binary: true
+    steps:
+      - op: "gaussian_blur"
+        ksize: [5, 5]
+        sigma_x: 0.0
+        sigma_y: 0.0
+      - op: "otsu"
+        thresh_type: "THRESH_BINARY"
+
+  # --- Group A5: Shadow Correction Sensitivity (3) ---
+  - arm_id: "enh_shadow_d7_m21"
+    group: "A5_shadow_correction"
+    label: "Shadow Correction Default (dil=7, med=21)"
+    mode: "shadow_corrected"
+    is_binary: false
+    steps:
+      - op: "shadow_correction"
+        dilation_kernel_size: 7
+        median_blur_ksize: 21
+
+  - arm_id: "enh_shadow_d15_m31"
+    group: "A5_shadow_correction"
+    label: "Shadow Correction Large (dil=15, med=31)"
+    mode: "shadow_corrected"
+    is_binary: false
+    steps:
+      - op: "shadow_correction"
+        dilation_kernel_size: 15
+        median_blur_ksize: 31
+
+  - arm_id: "enh_shadow_d3_m11"
+    group: "A5_shadow_correction"
+    label: "Shadow Correction Fine (dil=3, med=11)"
+    mode: "shadow_corrected"
+    is_binary: false
+    steps:
+      - op: "shadow_correction"
+        dilation_kernel_size: 3
+        median_blur_ksize: 11
+
+  # --- Group A6: Combined Chains (5) ---
+  - arm_id: "enh_shadow_adap"
+    group: "A6_combined"
+    label: "Shadow(7,21) -> Adaptive Gaussian (dynamic, C=10)"
+    mode: "combined_binary"
+    is_binary: true
+    steps:
+      - op: "shadow_correction"
+        dilation_kernel_size: 7
+        median_blur_ksize: 21
+      - op: "adaptive_gaussian"
+        block_size_mode: "dynamic"
+        block_size_ratio: 0.025
+        min_block_size: 11
+        max_block_size: 101
+        c_constant: 10.0
+        adaptive_method: "ADAPTIVE_THRESH_GAUSSIAN_C"
+        threshold_type: "THRESH_BINARY"
+
+  - arm_id: "enh_shadow_otsu"
+    group: "A6_combined"
+    label: "Shadow(7,21) -> Otsu (THRESH_BINARY)"
+    mode: "combined_binary"
+    is_binary: true
+    steps:
+      - op: "shadow_correction"
+        dilation_kernel_size: 7
+        median_blur_ksize: 21
+      - op: "otsu"
+        thresh_type: "THRESH_BINARY"
+
+  - arm_id: "enh_shadow_clahe"
+    group: "A6_combined"
+    label: "Shadow(7,21) -> CLAHE(2.0, [8,8])"
+    mode: "combined_continuous"
+    is_binary: false
+    steps:
+      - op: "shadow_correction"
+        dilation_kernel_size: 7
+        median_blur_ksize: 21
+      - op: "clahe"
+        clip_limit: 2.0
+        tile_grid_size: [8, 8]
+        preserve_color: true
+
+  - arm_id: "enh_clahe_adap"
+    group: "A6_combined"
+    label: "CLAHE(2.0, [8,8]) -> Adaptive Gaussian (dynamic, C=10)"
+    mode: "combined_binary"
+    is_binary: true
+    steps:
+      - op: "clahe"
+        clip_limit: 2.0
+        tile_grid_size: [8, 8]
+        preserve_color: true
+      - op: "adaptive_gaussian"
+        block_size_mode: "dynamic"
+        block_size_ratio: 0.025
+        min_block_size: 11
+        max_block_size: 101
+        c_constant: 10.0
+        adaptive_method: "ADAPTIVE_THRESH_GAUSSIAN_C"
+        threshold_type: "THRESH_BINARY"
+
+  - arm_id: "enh_adap_despeckle"
+    group: "A6_combined"
+    label: "Adaptive Gaussian (dynamic, C=10) -> Despeckle (min_area=4)"
+    mode: "combined_binary"
+    is_binary: true
+    steps:
+      - op: "adaptive_gaussian"
+        block_size_mode: "dynamic"
+        block_size_ratio: 0.025
+        min_block_size: 11
+        max_block_size: 101
+        c_constant: 10.0
+        adaptive_method: "ADAPTIVE_THRESH_GAUSSIAN_C"
+        threshold_type: "THRESH_BINARY"
+      - op: "despeckle"
+        min_speckle_area: 4
+
+track_b_arms:
+  - arm_id: "det_native_baseline"
+    group: "B_geometric_probe"
+    label: "Native Unconditioned Baseline (blur=[5,5], adaptive_median, RECT [5,5] close=2)"
+    is_baseline: true
+    is_exp3_reference: false
+    conditioning:
+      type: "none"
+
+  - arm_id: "det_exp3_otsu_k3_ref"
+    group: "B_geometric_probe"
+    label: "Exp3/Exp4 Best Unconditioned Reference (blur=[3,3], adaptive_otsu 5-ch)"
+    is_baseline: false
+    is_exp3_reference: true
+    conditioning:
+      type: "none"
+    gaussian_blur:
+      ksize: [3, 3]
+      sigma_x: 0.0
+      sigma_y: 0.0
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "det_pre_clahe_native"
+    group: "B_geometric_probe"
+    label: "Pre-Detect CLAHE(2.0, [8,8]) + Native Front-End"
+    is_baseline: false
+    is_exp3_reference: false
+    conditioning:
+      type: "clahe"
+      clip_limit: 2.0
+      tile_grid_size: [8, 8]
+      preserve_color: true
+
+  - arm_id: "det_pre_clahe_otsu_k3"
+    group: "B_geometric_probe"
+    label: "Pre-Detect CLAHE(2.0, [8,8]) + Exp3/Exp4 Best Front-End"
+    is_baseline: false
+    is_exp3_reference: false
+    conditioning:
+      type: "clahe"
+      clip_limit: 2.0
+      tile_grid_size: [8, 8]
+      preserve_color: true
+    gaussian_blur:
+      ksize: [3, 3]
+      sigma_x: 0.0
+      sigma_y: 0.0
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "det_pre_shadow_native"
+    group: "B_geometric_probe"
+    label: "Pre-Detect Shadow Correction(7, 21) + Native Front-End"
+    is_baseline: false
+    is_exp3_reference: false
+    conditioning:
+      type: "shadow_correction"
+      dilation_kernel_size: 7
+      median_blur_ksize: 21
+
+  - arm_id: "det_pre_shadow_otsu_k3"
+    group: "B_geometric_probe"
+    label: "Pre-Detect Shadow Correction(7, 21) + Exp3/Exp4 Best Front-End"
+    is_baseline: false
+    is_exp3_reference: false
+    conditioning:
+      type: "shadow_correction"
+      dilation_kernel_size: 7
+      median_blur_ksize: 21
+    gaussian_blur:
+      ksize: [3, 3]
+      sigma_x: 0.0
+      sigma_y: 0.0
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 3
+      l2_gradient: false

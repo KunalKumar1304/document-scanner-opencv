@@ -1,0 +1,163 @@
+# ==============================================================================
+# Document Scanner - Phase 11 Exp1 Edge Detection Configuration (Sequence A)
+# ==============================================================================
+# Compares 8 classical edge extraction arms under identical controlled
+# preprocessing, morphology, contour/Hough candidate generation, Phase 5
+# scoring weights, and evaluation metrics.
+
+experiment_id: "exp1_edge_detection"
+objective: "Compare classical Canny (fixed, adaptive median, adaptive Otsu, single vs. multi-channel), binarized Sobel (Otsu, 90th-percentile non-zero), and binary Canny+Sobel OR edge maps for quadrilateral document detection."
+independent_variable: "edge_detector_arm"
+controlled_variables:
+  - "preprocessing"
+  - "morphology"
+  - "detection.contours_and_hough"
+  - "detection.scoring.weights"
+  - "detection.confidence"
+  - "evaluator.metrics"
+
+dataset:
+  manifest_path: "results/metrics/personal_dataset_manifest.json"
+  verify_manifest: true
+  expected_dataset_version: "1.0.0"
+  max_upload_size_mb: 100.0
+  coordinate_mode: "origin"
+  bounds_tolerance_px: 1.0
+
+output:
+  metrics_dir: "results/metrics/exp1"
+  plot_path: "results/plots/exp1_edge_comparison.png"
+  comparisons_dir: "results/comparisons/exp1_edge_maps"
+
+evaluator:
+  iou_thresholds:
+    - 0.75
+    - 0.85
+    - 0.90
+  confidence_bins:
+    - 0.00
+    - 0.30
+    - 0.45
+    - 0.60
+    - 0.75
+    - 0.90
+    - 1.00
+  stratification_fields:
+    - "document_orientation_deg"
+    - "position_category"
+    - "lighting_condition"
+    - "background_type"
+    - "exif_stratum"
+    - "touches_boundary"
+    - "aspect_category"
+
+baseline_arm_id: "canny_multi_adaptive_median"
+
+arms:
+  - arm_id: "canny_fixed_single"
+    label: "Canny Fixed (Single-Channel Gray)"
+    extractor_type: "canny"
+    is_baseline: false
+    canny:
+      mode: "fixed"
+      multi_channel_fusion: false
+      low_threshold: 50
+      high_threshold: 150
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_adaptive_median_single"
+    label: "Canny Adaptive Median (Single-Channel Gray)"
+    extractor_type: "canny"
+    is_baseline: false
+    canny:
+      mode: "adaptive_median"
+      multi_channel_fusion: false
+      sigma: 0.33
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_adaptive_otsu_single"
+    label: "Canny Adaptive Otsu (Single-Channel Gray)"
+    extractor_type: "canny"
+    is_baseline: false
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: false
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_multi_adaptive_median"
+    label: "Canny Multi-Channel Adaptive Median (Baseline)"
+    extractor_type: "canny"
+    is_baseline: true
+    canny:
+      mode: "adaptive_median"
+      multi_channel_fusion: true
+      sigma: 0.33
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "canny_multi_adaptive_otsu"
+    label: "Canny Multi-Channel Adaptive Otsu (5-Channel)"
+    extractor_type: "canny"
+    is_baseline: false
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 3
+      l2_gradient: false
+
+  - arm_id: "sobel_binary_otsu"
+    label: "Sobel Magnitude + Otsu Binarization"
+    extractor_type: "sobel_otsu"
+    is_baseline: false
+    sobel:
+      ksize: 3
+      dx_order: 1
+      dy_order: 1
+      scale: 1
+      delta: 0
+      combine_mode: "magnitude"
+      normalize: true
+    binarization:
+      method: "otsu"
+
+  - arm_id: "sobel_binary_percentile"
+    label: "Sobel Magnitude + 90th-Percentile (Non-Zero) Binarization"
+    extractor_type: "sobel_percentile"
+    is_baseline: false
+    sobel:
+      ksize: 3
+      dx_order: 1
+      dy_order: 1
+      scale: 1
+      delta: 0
+      combine_mode: "magnitude"
+      normalize: true
+    binarization:
+      method: "percentile"
+      percentile: 90.0
+      nonzero_only: true
+
+  - arm_id: "canny_or_sobel"
+    label: "Baseline Canny OR Sobel Otsu Binary"
+    extractor_type: "canny_or_sobel"
+    is_baseline: false
+    canny:
+      mode: "adaptive_median"
+      multi_channel_fusion: true
+      sigma: 0.33
+      aperture_size: 3
+      l2_gradient: false
+    sobel:
+      ksize: 3
+      dx_order: 1
+      dy_order: 1
+      scale: 1
+      delta: 0
+      combine_mode: "magnitude"
+      normalize: true
+    binarization:
+      method: "otsu"
+    combine_operator: "bitwise_or"

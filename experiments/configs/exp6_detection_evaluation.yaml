@@ -1,0 +1,181 @@
+# ==============================================================================
+# Document Scanner - Phase 11 Exp6 Detection Scoring Weight Tuning & Nested CV
+# ==============================================================================
+# Authoritative Phase 11 Step 10 specification preserving production config.yaml
+# and Phase 5 scoring weights untouched:
+#   - 5 full end-to-end pipeline executions (3 production-weight references +
+#     2 diagnostic/descriptive consensus CV-tuned arms)
+#   - Separately counted 300 cached-feature weight vectors (deterministic
+#     Farthest-First reduction from the 1,431-point delta=0.05 simplex lattice)
+#   - Primary evidence: Repeated Stratified Nested 4-Fold CV (5 repeats x 4 outer
+#     folds x 3 inner folds) at authoritative dHash <= 5 grouping, with dHash <= 10
+#     grouped CV and 56-fold LOOCV explicitly separated as sensitivity analyses
+#   - Decoupled post-hoc threshold sensitivity & strict clipped safety checks
+
+experiment_id: "exp6_detection_evaluation"
+objective: "Evaluate constrained Phase 5 candidate scoring weight optimization via leakage-resistant grouped nested cross-validation on Exp3 and Exp5 pre-CLAHE front-ends without altering production weights, features, or clipping safeguards."
+independent_variable: "detection_scoring_weights_and_frontend"
+controlled_variables:
+  - "preprocessing.max_dimension"
+  - "preprocessing.border_padding_px"
+  - "preprocessing.bilateral_filter.enabled"
+  - "morphology"
+  - "detection.contours_and_hough"
+  - "detection.scoring.features"
+  - "detection.confidence"
+  - "transformation"
+
+dataset:
+  manifest_path: "results/metrics/personal_dataset_manifest.json"
+  verify_manifest: true
+  expected_dataset_version: "1.0.0"
+  max_upload_size_mb: 100.0
+  coordinate_mode: "origin"
+  bounds_tolerance_px: 1.0
+
+output:
+  metrics_dir: "results/metrics/exp6"
+  plot_path: "results/plots/exp6_weight_tuning_cv.png"
+  comparisons_dir: "results/comparisons/exp6_re_rankings"
+
+evaluator:
+  iou_thresholds:
+    - 0.75
+    - 0.85
+    - 0.90
+  confidence_bins:
+    - 0.00
+    - 0.30
+    - 0.45
+    - 0.60
+    - 0.75
+    - 0.90
+    - 1.00
+  stratification_fields:
+    - "document_orientation_deg"
+    - "position_category"
+    - "lighting_condition"
+    - "background_type"
+    - "exif_stratum"
+    - "touches_boundary"
+    - "aspect_category"
+
+production_baseline:
+  weights:
+    edge_support: 0.35
+    rectangularity: 0.25
+    contrast: 0.20
+    angle_orthogonality: 0.10
+    area_prior: 0.10
+  thresholds:
+    confident_threshold: 0.60
+    review_threshold: 0.45
+    min_margin_over_runner_up: 0.05
+
+simplex_search:
+  step_size: 0.05
+  sum_units: 20
+  bounds:
+    edge_support: [0.15, 0.55]
+    rectangularity: [0.10, 0.40]
+    contrast: [0.05, 0.40]
+    angle_orthogonality: [0.00, 0.25]
+    area_prior: [0.00, 0.25]
+  expected_full_lattice_count: 1431
+  reduction_method: "farthest_first_integer_l2"
+  reduced_count: 300
+  l2_shrinkage_lambda: 0.01
+  acc_085_tie_weight: 0.05
+  evaluate_full_lattice_sensitivity: true
+
+cross_validation:
+  outer_folds: 4
+  inner_folds: 3
+  primary_dhash_threshold: 5
+  sensitivity_dhash_threshold: 10
+  repeat_seeds:
+    - 1106
+    - 1107
+    - 1108
+    - 1109
+    - 1110
+  stratify_fields:
+    - "background_type"
+    - "lighting_condition"
+    - "aspect_category"
+  bootstrap_resamples: 10000
+  bootstrap_seed: 1106
+  run_loocv_sensitivity: true
+
+threshold_sensitivity:
+  confident_thresholds: [0.50, 0.55, 0.60, 0.65, 0.70]
+  review_thresholds: [0.40, 0.45, 0.50]
+  min_margins: [0.03, 0.05, 0.08, 0.10]
+
+frontends:
+  - frontend_id: "exp3_otsu_k3"
+    label: "Exp3 Winner (blur=[3,3], adaptive_otsu 5-ch)"
+    conditioning:
+      type: "none"
+    gaussian_blur:
+      ksize: [3, 3]
+      sigma_x: 0.0
+      sigma_y: 0.0
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 3
+      l2_gradient: false
+
+  - frontend_id: "pre_clahe_otsu_k3"
+    label: "Exp5 CLAHE(2.0,[8,8]) + Exp3 Winner Front-End"
+    conditioning:
+      type: "clahe"
+      clip_limit: 2.0
+      tile_grid_size: [8, 8]
+      preserve_color: true
+    gaussian_blur:
+      ksize: [3, 3]
+      sigma_x: 0.0
+      sigma_y: 0.0
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 3
+      l2_gradient: false
+
+  - frontend_id: "native_baseline"
+    label: "Native Production Baseline (blur=[5,5], adaptive_median)"
+    conditioning:
+      type: "none"
+
+pipeline_arms:
+  - arm_id: "pipe_native_baseline_prod_w"
+    frontend_id: "native_baseline"
+    weights_source: "production"
+    label: "Pipeline Native Baseline (Production Weights)"
+    evidence_role: "reference_baseline"
+
+  - arm_id: "pipe_exp3_otsu_k3_prod_w"
+    frontend_id: "exp3_otsu_k3"
+    weights_source: "production"
+    label: "Pipeline Exp3 Otsu-K3 Reference (Production Weights)"
+    evidence_role: "reference_exp3"
+
+  - arm_id: "pipe_pre_clahe_otsu_k3_prod_w"
+    frontend_id: "pre_clahe_otsu_k3"
+    weights_source: "production"
+    label: "Pipeline Exp5 Pre-CLAHE + Otsu-K3 (Production Weights)"
+    evidence_role: "reference_exp5_clahe"
+
+  - arm_id: "pipe_exp3_otsu_k3_cv_consensus_w"
+    frontend_id: "exp3_otsu_k3"
+    weights_source: "cv_consensus"
+    label: "Pipeline Exp3 Otsu-K3 (Consensus CV Weights — Diagnostic/Descriptive Only)"
+    evidence_role: "diagnostic_descriptive_only"
+
+  - arm_id: "pipe_pre_clahe_otsu_k3_cv_consensus_w"
+    frontend_id: "pre_clahe_otsu_k3"
+    weights_source: "cv_consensus"
+    label: "Pipeline Exp5 Pre-CLAHE + Otsu-K3 (Consensus CV Weights — Diagnostic/Descriptive Only)"
+    evidence_role: "diagnostic_descriptive_only"

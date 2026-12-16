@@ -5,7 +5,7 @@
 - **Target OS:** Windows 11 (64-bit)
 - **Python Version:** 3.13.15 (64-bit, system-wide installation)
 - **Authoritative Plan:** `docs/PROJECT_UNDERSTANDING.md`
-- **Last Updated:** 2026-12-11
+- **Last Updated:** 2026-12-16
 
 ---
 
@@ -22,8 +22,9 @@
   - **Phase 10 — Export and Document Management** *(dependency-ordered before Phase 8 / Phase 9)* (Completed & Verified)
   - **Phase 8 — Manual Document Adjustment** (Completed, Verified, Committed at `712fb48` + post-Phase 8 Sobel/artifact-reset maintenance verified)
   - **Phase 9 — Streamlit Application (Steps 1–7)** (Completed & Verified)
-- **Next Planned Phase:** **Phase 11 — Dataset Evaluation and Performance Testing** *(Pending — awaiting explicit user review and authorization)*
-- **Implementation Scope Note:** Foundation utilities (`src/utils/`), exception hierarchy (`src/utils/exceptions.py`), typed pipeline contracts (`src/utils/types.py`), schema-validated central configuration (`config.yaml`), EXIF-aware ingestion and preprocessing (`src/preprocessing/`), classical edge detection (`src/edge_detection/`), morphological operations (`src/morphology/`), classical document boundary detection and ranking (`src/detection/`), perspective transformation (`src/transformation/`), classical image enhancement (`src/enhancement/`), image/PDF export + queue management (`src/export/`), headless pipeline orchestration + manual adjustment (`src/scanner/`), and the complete eight-section Streamlit web application (`app/`) are implemented and verified.
+  - **Phase 11 — Dataset Evaluation and Performance Testing (Exp1–Exp6)** (Completed & Verified; Exp6 accepted with documented caveats)
+- **Next Planned Phase:** **Phase 12 — Final Testing, Optimization and Documentation** *(Pending — awaiting explicit user review and authorization)*
+- **Implementation Scope Note:** Foundation utilities (`src/utils/`), exception hierarchy (`src/utils/exceptions.py`), typed pipeline contracts (`src/utils/types.py`), schema-validated central configuration (`config.yaml`), EXIF-aware ingestion and preprocessing (`src/preprocessing/`), classical edge detection (`src/edge_detection/`), morphological operations (`src/morphology/`), classical document boundary detection and ranking (`src/detection/`), perspective transformation (`src/transformation/`), classical image enhancement (`src/enhancement/`), image/PDF export + queue management (`src/export/`), headless pipeline orchestration, manual adjustment, and evaluation metrics (`src/scanner/`), the complete eight-section Streamlit web application (`app/`), and the Phase 11 evaluation harness (`experiments/exp1..exp6/` on the frozen `60`-image personal dataset) are implemented and verified. Production scoring weights in `config.yaml` remain unchanged.
 
 ---
 
@@ -42,7 +43,7 @@
 | **Phase 10** | Export and Document Management | **Completed & Verified** |
 | **Phase 8** | Manual Document Adjustment | **Completed & Verified** |
 | **Phase 9** | Streamlit Application | **Completed & Verified** |
-| **Phase 11** | Dataset Evaluation and Performance Testing | Pending |
+| **Phase 11** | Dataset Evaluation and Performance Testing | **Completed & Verified** |
 | **Phase 12** | Final Testing, Optimization and Documentation | Pending |
 
 ---
@@ -90,78 +91,44 @@ Phase 1 -> Phase 2 -> Phase 3 -> Phase 4 -> Phase 5 -> Phase 6 -> Phase 7 -> Pha
   - `image_export.py`: Unified `ExportSource` extraction, non-mutating BGR->RGB/gray conversion, PNG/JPEG byte & file exports with DPI metadata, and atomic publication (`os.replace` / `os.link` no-clobber).
   - `pdf_export.py`: Pillow single-page and multi-page PDF generation (`auto`, `A4`, `letter` layouts, `contain`/`cover`/`stretch` fit, per-page auto orientation, `max_pages` enforcement, `%PDF-` header check).
   - `manager.py`: Copy-isolated `QueuedPage` and `DocumentExportManager` (`add_page`, `get_page`, `list_pages`, `replace_page`, `rotate_page`, `move_page`, `reorder_pages`, `remove_page`, `clear`, `export_page*`, `export_pdf*`).
-- **Headless Scanner Orchestrator & Manual Adjustment (`src/scanner/` — Phase 8 + Maintenance Implemented):**
-  - `pipeline.py`: `validate_manual_corners`, `compute_reset_corners`, and `DocumentScannerPipeline` (`prepare`, `detect_document`, `recalculate_from_corners`, `rotate`, `re_enhance`, `reset_corners`, `scan`) with `detect_sobel_edges()` integration, complete downstream artifact clearing on `prepare()` (`clear_sobel` + edge/overlay/timing invalidation), `P0`-preserving CW/CCW `"preserve"` handling, and atomic `PipelineArtifacts` commits.
+- **Headless Scanner Orchestrator, Manual Adjustment & Evaluation (`src/scanner/` — Phases 8 & 11 Implemented):**
+  - `pipeline.py`: `validate_manual_corners`, `compute_reset_corners`, and `DocumentScannerPipeline` (`prepare`, `detect_document`, `recalculate_from_corners`, `rotate`, `re_enhance`, `reset_corners`, `scan`) with `detect_sobel_edges()` integration, complete downstream artifact clearing on `prepare()`, `P0`-preserving CW/CCW `"preserve"` handling, and atomic `PipelineArtifacts` commits.
   - `visualizer.py`: Pure OpenCV/NumPy corner overlays (`render_corner_overlay`), `render_candidate_overlay`, and `render_stage_previews`.
+  - `evaluator.py`: Strict polygon IoU, corner localization (`MCE`/`NMCE`), standard/clipped segregation, subgroup aggregation, confidence calibration/ECE, and frozen dataset manifest verification (`_verify_frozen_manifest`).
 - **Frontend Layer (`app/` — Phase 9 Implemented & Verified):**
-  - `app/__init__.py`: Lightweight package marker with zero runtime side effects.
-  - `app/state.py`: Centralized `SessionKeys`, config-backed default builders, cached `DocumentScannerPipeline` and persistent `DocumentExportManager` lifecycles, cursor-safe upload fingerprinting, atomic temporary-pipeline upload replacement (preserving previous valid state on upload errors), separate pending vs. applied option tracking, working-space draft corners, two-scope resets (`reset_active_document`, `reset_entire_session`), and `format_scanner_error()`.
-  - `app/main.py`: Entry point resolving project root on `sys.path`, validating `config.yaml`, rendering persistent global sidebar status and `Clear Doc` / `Reset All` actions (clearing cached download payloads cleanly), and registering all eight `st.Page` views via `st.navigation()`.
-  - `app/components/`:
-    - `uploader.py`: Config-driven upload extensions, duplicate-upload skip, reload control, and EXIF/dimension metadata card.
-    - `visualizers.py`: Non-mutating BGR/gray display conversion (`to_display_image`), side-by-side comparison, tabbed stage gallery, candidate score breakdown, and `SessionKeys.PAGE_OBJECTS`-verified `render_missing_prerequisite_guard()`.
-    - `corner_editor.py`: Working-resolution-only numeric/nudge editing for `P0–P3` source identities, read-only full-res table, live `validate_manual_corners()` feedback, `"preserve"` (`P0 → Output TL`) and auto-ordering support, and `render_corner_overlay()` visualization.
-    - `export_controls.py`: Browser-based PNG, JPEG, single-page PDF, and multi-page batch PDF `st.download_button` workflows with explicit `Prepare Download` caching and queue management (zero server-side disk writes).
-  - `app/pages/` (8 implemented sections):
-    1. `home.py` (**Home**): Active session metrics, workflow summary, supported modes, `inspect_environment()` table, and safe quick-action navigation.
-    2. `upload.py` (**Upload Document**): Atomic uploader, `PreprocessedFrame` dimension/scale/padding metrics, working & smoothed previews.
-    3. `detection.py` (**Document Detection**): Missing-frame guard, explicit `Detect Document` trigger with Sobel toggle & coordinate mode, diagnostics, and stage gallery.
-    4. `scan.py` (**Scan Document**): Explicit `Scan Document` and lossless `90°` rotation controls, manual-override orientation & fallback lock, latest `last_scan_result` comparison, and export handoff.
-    5. `enhancement.py` (**Enhancement**): All 7 `VALID_ENHANCEMENT_MODES`, mode-synchronized shadow-correction & despeckle widgets, complete default-options preservation, explicit `Apply Enhancement` via `re_enhance()`, `Reset to Defaults`, before/after comparison, and preserved rotation/manual-corner state.
-    6. `manual_adjustment.py` (**Manual Adjustment**): Working-space `P0–P3` corner editor (`recalculate_from_corners()` works directly after upload even when `current_detection is None`), aspect/interpolation/border/coordinate options, invalid-geometry apply guard, `Reset to Auto Corners` / `Reset to 10% Inset`, lossless rotation, and side-by-side preview.
-    7. `export.py` (**Export**): Single-page PNG/JPEG/PDF browser downloads, active-scan cache invalidation on `ScanResult` changes, and persistent copy-isolated multi-page PDF batch queue (accessible across uploads and `Clear Doc`).
-    8. `evaluation.py` (**Evaluation**): Strictly read-only stage timing table & bar chart, candidate scoring diagnostics, NumPy manual-vs-auto corner displacement, homography quality metrics, effective enhancement parameters, stage visual gallery, and configured threshold summary.
-  - **Strict CV/UI Isolation:** `app/` contains zero `cv2` imports (AST-verified across every `.py` file under `app/`), and `src/` contains zero `streamlit` imports (verified in isolated clean subprocesses).
-- **Research & Dataset Archives (`experiments/`, `results/`, `archives/`):**
-  - `experiments/` and `results/` contain `.gitkeep` placeholders pending Phase 11.
-  - `archives/` remains strictly read-only and unmodified.
+  - `app/__init__.py`, `app/state.py`, `app/main.py`, `app/components/` (`uploader.py`, `visualizers.py`, `corner_editor.py`, `export_controls.py`), and all eight sections in `app/pages/` (`home.py`, `upload.py`, `detection.py`, `scan.py`, `enhancement.py`, `manual_adjustment.py`, `export.py`, `evaluation.py`) with strict zero-`cv2` / zero-`streamlit` cross-layer isolation.
+- **Evaluation Harness, Frozen Dataset & Read-Only Archives (`experiments/`, `data/`, `results/`, `archives/` — Phase 11 Completed):**
+  - `archives/`: Strictly read-only (`27` files, `52,313,466,152` bytes verified unchanged before and after Phase 11 audit and Exp1–Exp6 runs).
+  - `data/`: Frozen personal dataset `personal_smartphone_documents` v`1.0.0` (`60` real photos: `56` standard 4-corner + `4` clipped multi-vertex, verified `60/60` against `results/metrics/personal_dataset_manifest.json`).
+  - `experiments/`: Read-only dataset audit (`audit_datasets.py`), external annotation verifier (`verify_external_annotations.py`), annotation/freeze scripts (`annotate_personal_dataset.py`, `freeze_personal_dataset.py`), baseline evaluator (`evaluate_dataset.py`), and `Exp1–Exp6` ablation scripts (`exp1_edge_detection/run_exp1.py` .. `exp6_detection_evaluation/run_exp6.py`) configured under `experiments/configs/`.
+  - `results/`: Phase 11 audit/freeze/external verification reports and `Exp1–Exp6` CSV/JSON metrics, plots, and comparison visuals (`docs/PHASE_11_FINAL_REPORT.md` summarizes all verified findings).
 
 ---
 
 ## 5. Phase 1 Configuration Structure (`config.yaml`)
 
-All Phase 0 top-level keys (`project`, `logging`, `preprocessing`, `edge_detection`, `morphology`, `detection`, `transformation`, `enhancement`, `application`, `experiments`) are preserved alongside `export`:
-
-1. **`preprocessing`**: Longest-edge scaling (`resize_mode: "longest_edge"`, `max_dimension: 1080`, `min_image_dimension: 64`), `exif_auto_orient: true`, reversible border padding (`border_padding_px: 16`, `border_padding_mode: "constant"`), Gaussian blur (`ksize: [5, 5]`), and optional bilateral defaults.
-2. **`edge_detection`**: Independent Sobel (`dx_order: 1`, `dy_order: 1`, `combine_mode: "magnitude"`) and Canny (`mode: "adaptive_median"`, `sigma: 0.33`, `multi_channel_fusion: true`).
-3. **`morphology`**: `kernel_shape: "RECT"`, `kernel_size: [5, 5]`, per-operation `iterations` (`dilation: 1`, `erosion: 1`, `closing: 2`, `opening: 1`).
-4. **`detection`**: `min_contour_area_ratio: 0.03`, multi-$\epsilon$ factors, angular/edge bounds, `hough_fallback`, normalized `scoring.weights` (`0.35 / 0.25 / 0.20 / 0.10 / 0.10`), `confidence` thresholds (`confident_threshold: 0.60`, `review_threshold: 0.45`), and `manual_default_inset_ratio: 0.10`.
-5. **`transformation`**: `output_aspect_ratio: "auto"`, 300 DPI `A4`/`letter` dimensions, `interpolation: "INTER_LINEAR"`, `border_mode: "BORDER_REPLICATE"`, `min_output_dimension: 32`, `max_output_dimension: 8192`.
-6. **`enhancement`**: `block_size_mode: "dynamic"` (`block_size_ratio: 0.025`, `min_block_size: 11`, `max_block_size: 101`, fallback `block_size: 11`, `c_constant: 10`), Otsu, CLAHE, brightness/contrast, and shadow correction defaults.
-7. **`export`**: `default_format: "pdf"`, `dpi: 300`, PNG (`compression_level: 6`, `optimize: true`), JPEG (`quality: 92`, `subsampling: 0`), PDF (`page_layout: "auto"`, `resolution_dpi: 200`, `fit_mode: "contain"`, `jpeg_quality: 85`, `max_pages: 100`).
-8. **`application`**: `host: "127.0.0.1"`, `port: 8501`, `title: "Document Scanner"`, `max_upload_size_mb: 20`, `allowed_extensions` (`.jpg`, `.jpeg`, `.png`, `.bmp`, `.tif`, `.tiff`).
+All Phase 0 top-level keys (`project`, `logging`, `preprocessing`, `edge_detection`, `morphology`, `detection`, `transformation`, `enhancement`, `application`, `experiments`) are preserved alongside `export`, with production detection weights kept unchanged after Phase 11 (`edge_support: 0.35`, `rectangularity: 0.25`, `contrast: 0.20`, `angle_orthogonality: 0.10`, `area_prior: 0.10`).
 
 ---
 
 ## 6. Files Created & Modified Across Completed Phases
 
-### Phases 1–7, 10, & 8
-- **Phases 1–7, 10, 8 Core Modules:** All backend files under `src/utils/`, `src/preprocessing/`, `src/edge_detection/`, `src/morphology/`, `src/detection/`, `src/transformation/`, `src/enhancement/`, `src/export/`, and `src/scanner/`, plus `config.yaml` and unit/integration suites `tests/unit/test_*.py` and `tests/integration/test_*_pipeline.py` (`712fb48` and preceding commits).
-- **Post-Phase 8 Maintenance Corrections (Verified):**
-  - Modified `src/scanner/pipeline.py`: Replaced `compute_sobel_gradients()` with `detect_sobel_edges()` (`SobelResult`, `artifacts` support), added `clear_sobel` handling to `_commit_artifacts()`, and ensured successful `prepare()` invalidates all previous image downstream artifacts (`canny_edges`, `morphology_edges`, `contour_overlay`, `corner_overlay`, `warped_raw`, Sobel maps, obsolete timings).
-  - Modified `tests/unit/test_manual_adjustment.py` and `tests/integration/test_scanner_pipeline.py`: Added Sobel regression coverage, artifact clearing checks, and `prepare()` artifact invalidation atomicity tests.
+### Phases 1–10 (Summary)
+- Core CV engine (`src/*`), configuration (`config.yaml`), Streamlit app (`app/*`), unit/integration suites (`tests/unit/test_*.py`, `tests/integration/test_*`), `README.md`, and `docs/PROJECT_STATUS.md`.
 
-### Phase 9 — Streamlit Application (Steps 1–7)
-- **Step 1 — Package & Core State Shell:**
-  - Verified/preserved `app/__init__.py`
-  - Created `app/state.py`, `app/main.py`, `tests/unit/test_app_state.py`
-- **Step 2 — Reusable Components:**
-  - Modified `app/components/__init__.py`
-  - Created `app/components/uploader.py`, `app/components/visualizers.py`, `app/components/corner_editor.py`, `app/components/export_controls.py`, `tests/unit/test_app_components.py`
-- **Step 3 — Sections 1–4 (`Home`, `Upload`, `Detection`, `Scan`):**
-  - Created `app/pages/home.py`, `app/pages/upload.py`, `app/pages/detection.py`, `app/pages/scan.py`, `tests/unit/test_app_pages_core.py`
-  - Modified `app/pages/__init__.py`, `app/main.py`
-- **Step 4 — Section 5 (`Enhancement`):**
-  - Created `app/pages/enhancement.py`, `tests/unit/test_app_pages_enhancement.py`
-  - Modified `app/pages/__init__.py`, `app/main.py`
-- **Step 5 — Sections 6–8 (`Manual Adjustment`, `Export`, `Evaluation`):**
-  - Created `app/pages/manual_adjustment.py`, `app/pages/export.py`, `app/pages/evaluation.py`, `tests/unit/test_app_pages_advanced.py`
-  - Modified `app/pages/__init__.py`, `app/main.py`
-- **Step 6 — Full Integration Testing & Cross-Page Defect Resolution:**
-  - Created `tests/integration/test_app_imports.py`, `tests/integration/test_app_end_to_end.py`
-  - Modified `app/main.py` (`_clear_cached_export_payloads` on `Clear Doc` / `Reset All`), `app/pages/detection.py`, `app/pages/scan.py`, `app/pages/enhancement.py`, `app/pages/export.py` (complete cross-page single-export cache invalidation and `ScanResult` signature tracking)
-- **Step 7 — Documentation & Launch Reconciliation:**
-  - Modified `README.md` and `docs/PROJECT_STATUS.md`
+### Phase 11 — Dataset Evaluation & Ablation Benchmarks (Completed)
+- **Backend Evaluation:** Created `src/scanner/evaluator.py` (`tests/unit/test_evaluator.py`).
+- **Dataset Governance & Audits:**
+  - Created `data/README.md`, `data/ANNOTATION_SCHEMA.md`, `experiments/audit_datasets.py`, `experiments/verify_external_annotations.py`, `experiments/annotate_personal_dataset.py`, `experiments/freeze_personal_dataset.py`, `experiments/evaluate_dataset.py`
+  - Created `results/dataset_audit_report.md`, `results/external_annotation_verification_report.md` (and gitignored manifests/CSV/JSON artifacts under `results/metrics/`)
+  - Created `tests/unit/test_dataset_audit.py`, `tests/unit/test_external_annotation_verification.py`, `tests/unit/test_personal_dataset_annotation.py`, `tests/unit/test_personal_dataset_freeze.py`
+- **Ablation & Weight-Tuning Experiments (`Exp1–Exp6`):**
+  - Created `experiments/configs/evaluation_config.yaml` and `exp1_edge_detection.yaml` .. `exp6_detection_evaluation.yaml`
+  - Created `experiments/exp1_edge_detection/run_exp1.py` .. `experiments/exp6_detection_evaluation/run_exp6.py`
+  - Created `tests/unit/test_exp1_edge_detection.py` .. `tests/unit/test_exp6_detection_weights.py` and `tests/integration/test_exp1_integration.py` .. `tests/integration/test_exp6_integration.py`
+- **Phase 11 Closure Documentation:**
+  - Created `docs/PHASE_11_FINAL_REPORT.md`
+  - Updated `docs/PROJECT_STATUS.md` and added concise Phase 11 closure status notes in `docs/PROJECT_UNDERSTANDING.md`
 
 ---
 
@@ -182,51 +149,44 @@ All Phase 0 top-level keys (`project`, `logging`, `preprocessing`, `edge_detecti
 
 ---
 
-## 8. Reconciled Verification History & Final Phase 9 Test Results
+## 8. Reconciled Verification History & Final Phase 11 Verification Results
 
 ### Historical Test Progression
 - **Phase 8 Initial Completion (`712fb48`):** `432 passed` (`21 smoke`, `392 unit`, `19 integration`).
-- **Post-Phase 8 Maintenance + Phase 9 Step 1 Audit:** `457` baseline expanded to **`468 passed`** after Sobel integration/artifact-reset regression tests and Step 1 state tests.
-- **Phase 9 Incremental Expansion:** `476 passed` (Step 2) → `480 passed` (Step 3) → `484 passed` (Step 4) → `488 passed` (Step 5) → **`494 passed, 0 failed, 0 skipped`** (Step 6 & Step 7 final verified suite).
+- **Post-Phase 8 Maintenance + Phase 9 Step 1 Audit:** `457` baseline expanded to `468 passed`.
+- **Phase 9 Final Completion (Steps 1–7):** `494 passed` (`21 smoke`, `446 unit`, `27 integration`).
+- **Phase 11 Closure (Evaluator, Dataset Audits, Freeze, Exp1–Exp6 Unit & Integration Suites):** **`608 passed, 0 failed, 0 skipped`** (`21 smoke`, `484 unit`, `39 integration`, including parametrized expansions).
 
-### Final Phase 9 Verification Summary (`python -m pytest`)
+### Final Phase 11 Verification Summary
 
-| Check / Test Suite | Command | Result |
+| Check / Suite | Command / Target | Actual Result |
 |---|---|---:|
-| **Full Suite (Outside Terminal Sandbox)** | `python -m pytest -q` | **494 passed** (`0 failed, 0 skipped`) |
-| **Full Suite (Inside Terminal Sandbox)** | `python -m pytest -q` | `492 passed, 2 failed` (`WinError 5` `os.link` restriction only) |
-| Smoke Tests | `python -m pytest -m smoke -q` | **21 passed** (`473 deselected`) |
-| Unit Tests (Phases 0–10 + Phase 9 App/Pages) | `python -m pytest -m unit -q` | **446 passed** (full pass outside sandbox; `2` `os.link` sandbox denials in `test_export.py`) |
-| Integration Tests (CV Pipelines + Streamlit 8-Section E2E) | `python -m pytest -m integration -q` | **27 passed** (`467 deselected`) |
-| Phase 9 Targeted Suites (`app` State, Components, Pages & E2E) | `python -m pytest tests/unit/test_app_state.py tests/unit/test_app_components.py tests/unit/test_app_pages_core.py tests/unit/test_app_pages_enhancement.py tests/unit/test_app_pages_advanced.py tests/integration/test_app_imports.py tests/integration/test_app_end_to_end.py -v` | **34 passed** |
-| CV/UI Import Isolation Check | `python -c "import sys; import src, src.scanner, src.export; assert 'streamlit' not in sys.modules; print('CV backend isolation verified')"` | **Exited `0`** |
-| Headless Streamlit Launch Check (from project root) | `python -m streamlit run app/main.py --server.headless=true --server.address=127.0.0.1 --server.port=8504 --browser.gatherUsageStats=false` | **HTTP `200` on `/_stcore/health` (`'ok'`) & `/`** |
-| Diff Formatting Check | `git diff --check` | **Exited `0`** |
-
-*(Note: Direct `pytest.exe` and `streamlit.exe` invocations are blocked by Windows Application Control on this machine; all test and UI runs use `python -m pytest` and `python -m streamlit`. Inside the restricted terminal sandbox, Windows denies `os.link` hard-link creation with `PermissionError: [WinError 5]` in `test_atomic_file_publication_overwrite_and_noclobber` and `test_pdf_export_single_multipage_layouts_and_mixed_orientations`, and Streamlit headless socket binding requires running outside the sandbox.)*
+| **Full Regression Suite** | `python -m pytest -q` | **608 passed** in `119.20s` (`0 failed, 0 skipped`) |
+| Exp6 Real Benchmark | `python experiments/exp6_detection_evaluation/run_exp6.py` | **Completed in `97.0 s`** (`parity_ok: true` across all 4 cached-vs-live arms; strict finite JSON verified) |
+| Personal Dataset Manifest | `results/metrics/personal_dataset_manifest.json` (`60` photos: `56` standard, `4` clipped) | **Verified `60/60`** (`errors=[]`, SHA-256 `6a3660656ef5182da6b060688e33f2ce6ef411aaadd510a1a172f4d82dbaa617`) |
+| Archive Integrity | `archives/` (`27` files) | **Unchanged** (pre/post file counts and byte sizes match) |
+| Exp1–Exp5 Invariance | Pre/post SHA-256 & byte comparison across `441` Exp1–Exp5 artifacts | **Unchanged** (`441/441` identical) |
+| Production Isolation & Diff Check | `git diff --check` and tracked diff review | **Passed** (zero `src/`, `app/`, or `config.yaml` edits) |
 
 ---
 
-## 9. Important Technical Decisions
-1. **Classical Computer Vision Scope:** Neural networks, deep learning, model training, and pretrained detection models remain strictly excluded from project scope.
-2. **Strict Frontend/Backend Decoupling:** `app/` orchestrates UI, state, and browser downloads (`PNG`, `JPEG`, `single-page PDF`, `multi-page PDF`) with zero `cv2` imports and zero OpenCV algorithms duplicated inside `app/`; `src/` remains completely free of `streamlit`.
-3. **Atomic Upload & Explicit Processing Controls:** New uploads prepare into a temporary `DocumentScannerPipeline` before swapping active state (preserving prior valid scans on failure), cursor-safe fingerprinting skips duplicate reruns, and expensive CV operations run only on explicit button clicks while tracking pending vs. applied settings separately.
-4. **Cross-Page Cache Consistency & Queue Isolation:** `DocumentExportManager` survives `Clear Doc` and new uploads using copy-isolated `QueuedPage` snapshots, while active single-export download caches track `ScanResult` / `final_image` identities and invalidate cleanly across `Detection`, `Scan`, `Enhancement`, `Manual Adjustment`, `Export`, and sidebar resets.
-5. **Working-Resolution Corner Identity Contract:** Manual adjustment operates in working resolution with read-only full-res display, preserving caller `P0–P3` source identity (`P0 → Output TL`) under `"preserve"` and deferring canonical ordering to `validate_manual_corners()`.
-6. **Archive Preservation:** `archives/` remains strictly read-only and unmodified.
+## 9. Important Technical Decisions & Phase 11 Policy Rulings
+1. **Classical Computer Vision Scope:** Neural networks, deep learning, model training, and pretrained detection models remain strictly excluded.
+2. **Production Scoring Weights Retained Unchanged:** Although Exp6 found modest in-sample/descriptive gains for re-weighted simplex vectors (`0.8713` vs `0.8534` OOF IoU on `exp3_otsu_k3`; `0.8565` vs `0.8560` OOF IoU on `pre_clahe_otsu_k3`), **consensus CV weights are NOT approved for production** because `Acc@0.85` differences were statistically non-significant ($p = 1.0$, $N=56$ grouped images) and re-weighting did not close cluttered-scene or clipped-document failures. `config.yaml` production weights (`0.35 / 0.25 / 0.20 / 0.10 / 0.10`) remain untouched.
+3. **Frozen Personal Dataset Policy:** `personal_smartphone_documents` v`1.0.0` remains immutable (`60` images: `56` standard + `4` clipped); any future addition requires a dataset version increment.
+4. **Archive Preservation:** `archives/` remains strictly read-only (`27` files untouched).
 
 ---
 
 ## 10. Known Limitations & Pending Work
-- **Windows Executable Policy:** Run tests and UI via `python -m pytest` and `python -m streamlit run app/main.py` rather than `pytest.exe` or `streamlit.exe`.
-- **Windows Sandbox Restrictions:** In restricted sandboxed terminal sessions, `CreateHardLinkW` (`os.link`) raises `WinError 5` for the two no-clobber tests in `tests/unit/test_export.py`, and Streamlit server binding/cookie-secret access requires unsandboxed execution. Both pass cleanly outside the sandbox.
-- **`AppTest` `st.navigation` Limitation (`streamlit==1.64.0`):** `AppTest._run()` resets `PagesManager.uses_pages_directory = None` on each rerun when `app/pages/` exists alongside `app/main.py`; therefore `test_app_imports.py` verifies direct `AppTest.from_file(app/main.py)` boot and `Home → Section` switching, while `test_app_end_to_end.py` drives `app.main.build_navigation_pages()` and `app.main._render_sidebar_status()` across multi-rerun 8-section flows.
-- **Heuristic Scoring Calibration & Benchmarks (Phase 11):** Phase 5 scoring weights and offline dataset benchmarking (`UVDoc_final.zip`, `DIR300`, `DocReal.zip`, `original.zip`, `SmartDoc-QA`, and 50+ self-captured annotated photos in `src/scanner/evaluator.py` + `experiments/`) remain scheduled for Phase 11.
-- **Technical Report & Diagrams (Phase 12):** Architecture diagrams, methodology formulas, final optimization, and MCA report assets under `docs/architecture/`, `docs/diagrams/`, `docs/methodology/`, and `docs/report/` remain scheduled for Phase 12.
+- **Clipped-Document Detection & Manual Review Flagging (Unresolved):** Across all 5 Exp6 verification arms, `4` clipped photos recorded `det_is_clipped = 0/4`, and `1–2/4` clipped samples passed automatic confidence thresholds without setting `needs_manual_review = True`. Severely clipped documents remain dependent on fallback failures or explicit user inspection until Phase 12 remediation.
+- **Cluttered-Background Oracle Ceiling:** In `exp3_otsu_k3` (`n=12` cluttered samples), production weights achieved `0.4407` IoU vs. `0.7412` oracle best candidate IoU (`Acc@0.85 = 0.0` on cluttered OOF), showing candidate-generation/feature limits beyond linear weight tuning.
+- **Windows Executable Policy:** Run tests and UI via `python -m pytest` and `python -m streamlit run app/main.py` rather than `pytest.exe` or `streamlit.exe` (blocked by Windows Application Control).
+- **Phase 12 Pending Scope:** Final runtime optimization, clipped-boundary safety improvements (if authorized), architecture/methodology diagrams under `docs/architecture/`, `docs/diagrams/`, `docs/methodology/`, `docs/report/`, and final `README.md` / submission packaging.
 
 ---
 
 ## 11. Next Planned Phase and Authorization
-- **Completed Phase:** **Phase 9 — Streamlit Application** (Steps 1–7 Implemented & Verified)
-- **Next Planned Phase:** **Phase 11 — Dataset Evaluation and Performance Testing**
-- **Authorization Status:** Phase 9 complete; awaiting explicit user review and authorization before committing changes or starting Phase 11.
+- **Completed Phase:** **Phase 11 — Dataset Evaluation and Performance Testing (`Exp1–Exp6`)** (Completed & Verified; Exp6 accepted with documented caveats)
+- **Next Planned Phase:** **Phase 12 — Final Testing, Optimization and Documentation**
+- **Authorization Status:** Stopped after Phase 11 closure and integrity verification; awaiting explicit user review before committing/pushing changes or starting Phase 12.

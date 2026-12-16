@@ -1,0 +1,428 @@
+# ==============================================================================
+# Document Scanner - Phase 11 Exp4 Morphological Sensitivity Configuration
+# ==============================================================================
+# Evaluates 21 controlled binary edge-map morphology configurations across five groups:
+#   Group A (4): Closing iterations sweep (0, 1, 2, 3) on RECT [5,5] (native front-end)
+#   Group B (4): Rectangular kernel size sweep ([3,3], [7,7], [9,9]) vs [5,5] baseline
+#   Group C (4): Kernel shape comparison (ELLIPSE & CROSS at [3,3] & [5,5], close(2))
+#   Group D (6): Alternative operations (dilate, open, erode, close->open)
+#   Group E (3): Morphology check (none, [3,3] close(1), [5,5] close(2)) on Exp3 best
+#                front-end (gaussian_blur=[3,3] auto, adaptive_otsu 5-ch Canny)
+# Detection contour/Hough params, Phase 5 scoring weights, and confidence thresholds remain
+# strictly controlled. Groups A-D preserve default gaussian_blur=[5,5] & adaptive_median Canny.
+
+experiment_id: "exp4_morphology"
+objective: "Quantify morphological kernel shape (RECT, ELLIPSE, CROSS), kernel size ([3,3]..[9,9]), operation type (identity, close, dilate, open, erode, close->open), and iteration count on contour formation, detection validity, localization accuracy, and CPU latency."
+independent_variable: "morphology_arm"
+controlled_variables:
+  - "preprocessing.max_dimension"
+  - "preprocessing.border_padding_px"
+  - "preprocessing.bilateral_filter.enabled"
+  - "edge_detection.canny.sigma"
+  - "detection.contours_and_hough"
+  - "detection.scoring.weights"
+  - "detection.confidence"
+  - "evaluator.metrics"
+
+dataset:
+  manifest_path: "results/metrics/personal_dataset_manifest.json"
+  verify_manifest: true
+  expected_dataset_version: "1.0.0"
+  max_upload_size_mb: 100.0
+  coordinate_mode: "origin"
+  bounds_tolerance_px: 1.0
+
+output:
+  metrics_dir: "results/metrics/exp4"
+  plot_path: "results/plots/exp4_morphology_sensitivity.png"
+  comparisons_dir: "results/comparisons/exp4_edge_maps"
+
+evaluator:
+  iou_thresholds:
+    - 0.75
+    - 0.85
+    - 0.90
+  confidence_bins:
+    - 0.00
+    - 0.30
+    - 0.45
+    - 0.60
+    - 0.75
+    - 0.90
+    - 1.00
+  stratification_fields:
+    - "document_orientation_deg"
+    - "position_category"
+    - "lighting_condition"
+    - "background_type"
+    - "exif_stratum"
+    - "touches_boundary"
+    - "aspect_category"
+
+baseline_arm_id: "morph_close_rect_5_i2"
+exp3_reference_arm_id: "morph_otsu_k3_close_rect_5_i2"
+
+historical_references:
+  exp1_canny_multi_adaptive_otsu:
+    mean_iou: 0.7902
+    acc_at_0_85: 0.7143
+    mean_corner_error_px: 382.61
+    total_pipeline_mean_ms: 56.37
+  exp2_canny_median_multi_s055:
+    mean_iou: 0.7692
+    acc_at_0_85: 0.6429
+    total_pipeline_mean_ms: 73.41
+  exp3_blur_otsu_k3_auto:
+    mean_iou: 0.8534
+    acc_at_0_85: 0.7500
+    valid_detection_rate: 1.0000
+    mean_corner_error_px: 250.28
+    total_pipeline_mean_ms: 61.06
+
+arms:
+  # --- Group A: Closing Iteration Sweep & Identity Control (Native RECT [5,5]) (4) ---
+  - arm_id: "morph_identity_none"
+    group: "A_closing_iterations"
+    label: "No Morphology Identity (RECT [5,5], close=0 / raw Canny edges)"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [5, 5]
+      operations: []
+      iterations:
+        closing: 0
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_close_rect_5_i1"
+    group: "A_closing_iterations"
+    label: "Closing RECT [5,5], 1 iteration"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [5, 5]
+      operations: ["close"]
+      iterations:
+        closing: 1
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_close_rect_5_i2"
+    group: "A_closing_iterations"
+    label: "Native Default Baseline (Closing RECT [5,5], 2 iterations)"
+    is_baseline: true
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [5, 5]
+      operations: ["close"]
+      iterations:
+        closing: 2
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_close_rect_5_i3"
+    group: "A_closing_iterations"
+    label: "Closing RECT [5,5], 3 iterations"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [5, 5]
+      operations: ["close"]
+      iterations:
+        closing: 3
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  # --- Group B: Rectangular Kernel Size Sweep (4) ---
+  - arm_id: "morph_close_rect_3_i1"
+    group: "B_kernel_size"
+    label: "Closing RECT [3,3], 1 iteration"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [3, 3]
+      operations: ["close"]
+      iterations:
+        closing: 1
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_close_rect_3_i2"
+    group: "B_kernel_size"
+    label: "Closing RECT [3,3], 2 iterations"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [3, 3]
+      operations: ["close"]
+      iterations:
+        closing: 2
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_close_rect_7_i2"
+    group: "B_kernel_size"
+    label: "Closing RECT [7,7], 2 iterations"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [7, 7]
+      operations: ["close"]
+      iterations:
+        closing: 2
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_close_rect_9_i2"
+    group: "B_kernel_size"
+    label: "Closing RECT [9,9], 2 iterations"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [9, 9]
+      operations: ["close"]
+      iterations:
+        closing: 2
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  # --- Group C: Kernel Shape Comparison (ELLIPSE & CROSS) (4) ---
+  - arm_id: "morph_close_ellipse_3_i2"
+    group: "C_kernel_shape"
+    label: "Closing ELLIPSE [3,3], 2 iterations"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "ELLIPSE"
+      kernel_size: [3, 3]
+      operations: ["close"]
+      iterations:
+        closing: 2
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_close_ellipse_5_i2"
+    group: "C_kernel_shape"
+    label: "Closing ELLIPSE [5,5], 2 iterations"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "ELLIPSE"
+      kernel_size: [5, 5]
+      operations: ["close"]
+      iterations:
+        closing: 2
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_close_cross_3_i2"
+    group: "C_kernel_shape"
+    label: "Closing CROSS [3,3], 2 iterations"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "CROSS"
+      kernel_size: [3, 3]
+      operations: ["close"]
+      iterations:
+        closing: 2
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_close_cross_5_i2"
+    group: "C_kernel_shape"
+    label: "Closing CROSS [5,5], 2 iterations"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "CROSS"
+      kernel_size: [5, 5]
+      operations: ["close"]
+      iterations:
+        closing: 2
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  # --- Group D: Alternative Operations & Sequences (RECT) (6) ---
+  - arm_id: "morph_dilate_rect_3_i1"
+    group: "D_operations"
+    label: "Dilation RECT [3,3], 1 iteration"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [3, 3]
+      operations: ["dilate"]
+      iterations:
+        closing: 0
+        dilation: 1
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_dilate_rect_3_i2"
+    group: "D_operations"
+    label: "Dilation RECT [3,3], 2 iterations"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [3, 3]
+      operations: ["dilate"]
+      iterations:
+        closing: 0
+        dilation: 2
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_dilate_rect_5_i1"
+    group: "D_operations"
+    label: "Dilation RECT [5,5], 1 iteration"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [5, 5]
+      operations: ["dilate"]
+      iterations:
+        closing: 0
+        dilation: 1
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_open_rect_3_i1"
+    group: "D_operations"
+    label: "Opening RECT [3,3], 1 iteration"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [3, 3]
+      operations: ["open"]
+      iterations:
+        closing: 0
+        dilation: 0
+        opening: 1
+        erosion: 0
+
+  - arm_id: "morph_erode_rect_3_i1"
+    group: "D_operations"
+    label: "Erosion RECT [3,3], 1 iteration"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [3, 3]
+      operations: ["erode"]
+      iterations:
+        closing: 0
+        dilation: 0
+        opening: 0
+        erosion: 1
+
+  - arm_id: "morph_close_open_rect_3_i2_1"
+    group: "D_operations"
+    label: "Closing then Opening RECT [3,3] (close=2, open=1)"
+    is_baseline: false
+    is_exp3_reference: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [3, 3]
+      operations: ["close", "open"]
+      iterations:
+        closing: 2
+        dilation: 0
+        opening: 1
+        erosion: 0
+
+  # --- Group E: Exp3 Winner Front-End Check (blur=[3,3] auto, Otsu 5-ch Canny) (3) ---
+  - arm_id: "morph_otsu_k3_none"
+    group: "E_exp3_ref_check"
+    label: "Exp3 Best Front-End + No Morphology (close=0)"
+    is_baseline: false
+    is_exp3_reference: false
+    gaussian_blur:
+      ksize: [3, 3]
+      sigma_x: 0.0
+      sigma_y: 0.0
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 3
+      l2_gradient: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [3, 3]
+      operations: []
+      iterations:
+        closing: 0
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_otsu_k3_close_rect_3_i1"
+    group: "E_exp3_ref_check"
+    label: "Exp3 Best Front-End + Closing RECT [3,3], 1 iteration"
+    is_baseline: false
+    is_exp3_reference: false
+    gaussian_blur:
+      ksize: [3, 3]
+      sigma_x: 0.0
+      sigma_y: 0.0
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 3
+      l2_gradient: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [3, 3]
+      operations: ["close"]
+      iterations:
+        closing: 1
+        dilation: 0
+        opening: 0
+        erosion: 0
+
+  - arm_id: "morph_otsu_k3_close_rect_5_i2"
+    group: "E_exp3_ref_check"
+    label: "Exp3 Winner Reference (blur=[3,3], Otsu 5-ch, Closing RECT [5,5], 2 iters)"
+    is_baseline: false
+    is_exp3_reference: true
+    gaussian_blur:
+      ksize: [3, 3]
+      sigma_x: 0.0
+      sigma_y: 0.0
+    canny:
+      mode: "adaptive_otsu"
+      multi_channel_fusion: true
+      aperture_size: 3
+      l2_gradient: false
+    morphology:
+      kernel_shape: "RECT"
+      kernel_size: [5, 5]
+      operations: ["close"]
+      iterations:
+        closing: 2
+        dilation: 0
+        opening: 0
+        erosion: 0

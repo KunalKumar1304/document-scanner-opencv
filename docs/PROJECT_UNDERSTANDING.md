@@ -3,7 +3,7 @@
 **Project Title:** Document Scanner Application Using Edge Detection and Perspective Transformation<br>
 **Project Type:** MCA Academic Project (Strictly Classical Computer Vision)<br>
 **Environment:** Windows 11 (`Windows-11-10.0.26300-SP0`) | Python `3.13.15`<br>
-**Document Status:** Planning & Audit Complete — Awaiting User Approval for Phase 1
+**Document Status:** Historical Phase 0 Planning Baseline (Preserved) — **Phases 0–11 Completed & Verified** (see [PROJECT_STATUS.md](PROJECT_STATUS.md) and [PHASE_11_FINAL_REPORT.md](PHASE_11_FINAL_REPORT.md))
 
 ---
 
@@ -221,6 +221,7 @@ The scanner must reliably handle real-world smartphone captures rather than idea
 9. **Estimated Complexity:** Medium.
 
 ### Phase 11: Dataset Evaluation and Performance Testing
+*(Status: **Completed & Verified** — Frozen personal dataset `1.0.0` at `60` images; read-only `archives/` verified untouched across `27` files; `Exp1–Exp6` completed with `Exp6` finishing in `97.0 s`. Production scoring weights remain unchanged; consensus CV weights are not approved for production; clipped-document detection/manual-review limitations remain open. Full test suite: `608 passed`. See `docs/PHASE_11_FINAL_REPORT.md`.)*
 1. **Objective:** Audit candidate datasets safely (without altering `archives/`), collect $\ge 50$ self-captured test images, run ablations, and quantify detection & runtime metrics.
 2. **Detailed Tasks:**
    - Inspect `x3nm4cxr83-3.zip`, `DIR300`, `UVDoc_final.zip`, `DocReal.zip`, `original.zip`, and `SmartDoc-QA` via read-only scripts (checking annotation format, EXIF consistency, duplicates).
