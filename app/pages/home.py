@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import streamlit as st
 
-from app.components import render_image_metadata_summary, resolve_registered_page
+from app.components import (
+    get_allowed_upload_extensions,
+    render_image_metadata_summary,
+    resolve_registered_page,
+)
 from app.state import (
     ensure_session_state,
     get_config,
@@ -12,10 +16,7 @@ from app.state import (
     get_pending_status_summary,
     get_pipeline,
 )
-from src.enhancement import VALID_ENHANCEMENT_MODES
-from src.export import VALID_PDF_LAYOUTS
 from src.utils.config import get_config_value
-from src.utils.environment import inspect_environment
 
 
 def _render_nav_button(page_key: str, label: str, *, button_key: str) -> None:
@@ -28,7 +29,7 @@ def _render_nav_button(page_key: str, label: str, *, button_key: str) -> None:
 
 
 def render() -> None:
-    """Render Section 1 (Home): overview, readiness checks, session summary, and navigation."""
+    """Render Section 1 (Home): user welcome, workflow guidance, status summary, and quick navigation."""
     ensure_session_state()
     config = get_config()
     pipeline = get_pipeline()
@@ -36,17 +37,12 @@ def render() -> None:
     pending = get_pending_status_summary()
 
     app_title = str(get_config_value(config, "application.title", "Document Scanner"))
-    version = str(get_config_value(config, "project.version", "0.1.0"))
-    description = str(
-        get_config_value(
-            config,
-            "project.description",
-            "Document Scanner using Classical Edge Detection and Perspective Transform",
-        )
-    )
 
-    st.title(app_title)
-    st.caption(f"{description} (v{version})")
+    st.title(f"Welcome to {app_title}")
+    st.caption(
+        "Turn photos of receipts, forms, notes, and printed pages into cleanly cropped, "
+        "easy-to-read images and multi-page PDFs."
+    )
 
     c1, c2, c3, c4 = st.columns(4)
     with c1:
@@ -93,40 +89,39 @@ def render() -> None:
         st.subheader("Loaded Document Metadata")
         render_image_metadata_summary(pipeline.frame.metadata)
 
-    col_left, col_right = st.columns(2)
+    st.divider()
+    col_left, col_right = st.columns(2, gap="large")
     with col_left:
-        st.subheader("Classical Pipeline Workflow")
+        st.subheader("How It Works")
         st.markdown(
             """
-1. **Upload Document:** EXIF-safe ingestion, aspect-preserving resize, and border padding.
-2. **Document Detection:** Classical Sobel/Canny edges, morphology, contours/Hough quads, and confidence scoring.
-3. **Scan Document:** Full-resolution homography rectification, lossless 90° rotation, and queue handoff.
-4. **Enhancement:** Classical grayscale, CLAHE, adaptive Gaussian, Otsu, brightness/contrast, and shadow correction.
-5. **Manual Adjustment:** Working-space `P0–P3` corner refinement with live geometric validation.
-6. **Export:** Browser downloads for PNG, JPEG, single-page PDF, and multi-page PDF.
+1. **Upload a document** — Choose a photo or scanned image from your device.
+2. **Detect document boundaries** — Automatically locate the four corners of your page.
+3. **Adjust corners if necessary** — Drag corner handles directly on the preview or fine-tune coordinates.
+4. **Scan and enhance** — Straighten perspective and choose crisp black-and-white or natural colour readability enhancements.
+5. **Export the result** — Download as PNG, JPEG, or combine pages into a clean PDF document.
 """
         )
 
     with col_right:
-        st.subheader("Supported Modes & Environment")
-        st.markdown(f"- **Enhancement Modes:** `{', '.join(VALID_ENHANCEMENT_MODES)}`")
-        st.markdown(f"- **PDF Layouts:** `{', '.join(sorted(VALID_PDF_LAYOUTS))}`")
-        env = inspect_environment()
-        if env.get("all_critical_packages_available"):
-            st.success(f"Runtime ready — Python {env.get('python_version')}")
-        else:
-            st.warning("One or more critical packages reported unavailable.")
+        st.subheader("Key Capabilities")
+        st.markdown(
+            """
+- **Automatic Page Framing:** Finds page edges and straightens tilted photos without distorting text.
+- **Interactive Corner Fine-Tuning:** Drag corners on the document preview or nudge coordinates whenever manual touch-up is needed.
+- **Clean Readability Filters:** Choose crisp black-and-white document scans, shadow cleanup, or colour-preserving contrast enhancement.
+- **Flexible Downloads & Multi-Page PDFs:** Save individual images or queue multiple scanned pages into a single PDF.
+"""
+        )
 
-        pkg_rows = [
-            {
-                "Package": info.get("distribution", name),
-                "Installed": "Yes" if info.get("installed") else "No",
-                "Version": info.get("version") or "—",
-            }
-            for name, info in env.get("packages", {}).items()
-        ]
-        if pkg_rows:
-            st.dataframe(pkg_rows, width="stretch", hide_index=True)
+    allowed_exts = [ext.upper() for ext in get_allowed_upload_extensions(config)]
+    formats_text = ", ".join(allowed_exts) if allowed_exts else "JPG, JPEG, PNG, BMP, TIF, TIFF"
+    with st.expander("Supported Formats & About", expanded=False):
+        st.markdown(
+            f"**{app_title}** helps you capture, straighten, clean up, and export paper documents."
+        )
+        st.markdown(f"- **Supported Input Images:** {formats_text}")
+        st.markdown("- **Supported Export Formats:** PNG, JPEG, Single-Page PDF, Multi-Page PDF")
 
 
 __all__ = ["render"]

@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from app.components.corner_canvas import (
+    apply_canvas_drag_commit,
+    render_draggable_corner_canvas,
+    sync_canvas_state_token,
+)
 from app.components.corner_editor import (
     SOURCE_POINT_LABELS,
     CornerEditorState,
@@ -49,6 +54,9 @@ __all__ = [
     "nudge_working_corner",
     "build_corner_table_rows",
     "render_corner_editor",
+    "sync_canvas_state_token",
+    "apply_canvas_drag_commit",
+    "render_draggable_corner_canvas",
     "build_single_export_payload",
     "build_multipage_pdf_payload",
     "render_add_to_queue_button",

@@ -322,3 +322,346 @@ evaluation.render()
     assert pipe.last_artifacts is not None
     assert pipe.last_artifacts.corner_overlay is not None
     assert pipe.last_artifacts.warped_raw is not None
+
+    # WP-3 readable Enhancement Diagnostics & collapsed technical JSON expander
+    assert "Enhancement Method" in metric_labels
+    assert "Output Type" in metric_labels
+    assert "Shadow Correction" in metric_labels
+    assert "Processing Time" in metric_labels
+    json_expanders = [
+        exp for exp in at.expander if exp.label == "Technical Enhancement Parameters (JSON)"
+    ]
+    assert len(json_expanders) == 1
+    assert json_expanders[0].proto.expanded is False
+    assert len(json_expanders[0].json) == 1
+
+
+@pytest.mark.unit
+def test_evaluation_enhancement_diagnostic_summary_all_modes_and_missing_params():
+    """Verify WP-3 build_enhancement_diagnostic_summary formats all 7 modes safely without mutation."""
+    from src.utils.config import load_config
+    from src.utils.types import EnhancementResult
+
+    cfg = load_config(validate=True)
+    color_img = np.full((32, 32, 3), 200, dtype=np.uint8)
+    gray_img = np.full((32, 32), 200, dtype=np.uint8)
+
+    cases = [
+        (
+            "clahe",
+            color_img,
+            False,
+            False,
+            {
+                "clip_limit": 2.0,
+                "effective_tile_grid_size": [8, 8],
+                "tile_grid_clamped": False,
+                "preserve_color": True,
+                "color_space": "LAB_L",
+            },
+            14.25,
+            "CLAHE (Local Contrast)",
+            "Color (3-Channel)",
+            "Disabled",
+            "14.25 ms",
+            {
+                "Contrast Clip Limit": "2.0",
+                "Local Tile Grid": "8 x 8",
+                "Colour Preservation": "Enabled (CIE LAB Luminance)",
+                "Configuration": "Default CLAHE settings",
+            },
+        ),
+        (
+            "adaptive_gaussian",
+            gray_img,
+            True,
+            True,
+            {
+                "adaptive_method": "ADAPTIVE_THRESH_GAUSSIAN_C",
+                "block_size": 25,
+                "block_size_mode": "dynamic",
+                "c_constant": 10.0,
+                "threshold_type": "THRESH_BINARY",
+                "shadow_correction": {
+                    "enabled": True,
+                    "dilation_kernel_size": 7,
+                    "median_blur_ksize": 21,
+                    "color_space": "HSV_V",
+                },
+                "despeckle": {"enabled": True, "min_speckle_area": 4, "removed_components": 3},
+            },
+            22.5,
+            "Adaptive Gaussian Threshold",
+            "Black & White (Binary)",
+            "Enabled",
+            "22.50 ms",
+            {
+                "Threshold Method": "Gaussian Weighted",
+                "Block Size": "25 px (Dynamic)",
+                "Threshold Offset": "10",
+                "Background Kernel Size": "7 px",
+                "Noise Cleanup (Despeckle)": "Enabled (removed 3 speckles < 4 px)",
+            },
+        ),
+        (
+            "otsu",
+            gray_img,
+            True,
+            False,
+            {"computed_threshold": 148.0, "thresh_type": "THRESH_BINARY_INV", "despeckle": {"enabled": False}},
+            8.1,
+            "Otsu Binary Threshold",
+            "Black & White (Binary)",
+            "Disabled",
+            "8.10 ms",
+            {
+                "Computed Threshold": "148.0",
+                "Noise Cleanup (Despeckle)": "Disabled",
+            },
+        ),
+        (
+            "brightness_contrast",
+            color_img,
+            False,
+            False,
+            {"alpha": 1.35, "beta": 18.0},
+            5.0,
+            "Brightness & Contrast",
+            "Color (3-Channel)",
+            "Disabled",
+            "5.00 ms",
+            {
+                "Contrast Multiplier": "1.35",
+                "Brightness Offset": "+18.0",
+            },
+        ),
+        (
+            "shadow_corrected",
+            color_img,
+            False,
+            True,
+            {"dilation_kernel_size": 9, "median_blur_ksize": 25, "color_space": "HSV_V"},
+            18.4,
+            "Shadow Correction",
+            "Color (3-Channel)",
+            "Enabled",
+            "18.40 ms",
+            {
+                "Background Kernel Size": "9 px",
+                "Illumination Smoothing": "25 px",
+                "Shadow Colour Handling": "HSV Value (Colour Preserved)",
+            },
+        ),
+        (
+            "grayscale",
+            gray_img,
+            False,
+            False,
+            {"input_channels": 3, "output_channels": 1},
+            1.2,
+            "Grayscale",
+            "Grayscale",
+            "Disabled",
+            "1.20 ms",
+            {"Channel Mapping": "3 -> 1 channel(s)"},
+        ),
+        (
+            "original",
+            color_img,
+            False,
+            False,
+            {"input_channels": 3, "output_channels": 3},
+            0.5,
+            "Original (Unmodified)",
+            "Color (3-Channel)",
+            "Disabled",
+            "0.50 ms",
+            {"Channel Mapping": "3 -> 3 channel(s)"},
+        ),
+    ]
+
+    for (
+        mode,
+        arr,
+        is_bin,
+        shadow_corr,
+        params,
+        timing,
+        exp_method,
+        exp_out,
+        exp_shadow,
+        exp_time,
+        exp_kv,
+    ) in cases:
+        params_snap = dict(params)
+        enh = EnhancementResult(
+            image=arr,
+            mode=mode,
+            parameters=params,
+            shadow_corrected=shadow_corr,
+            is_binary=is_bin,
+            timing_ms=timing,
+        )
+        metrics, rows = evaluation.build_enhancement_diagnostic_summary(enh, cfg)
+        assert dict(metrics) == {
+            "Enhancement Method": exp_method,
+            "Output Type": exp_out,
+            "Shadow Correction": exp_shadow,
+            "Processing Time": exp_time,
+        }
+        row_map = {r["Setting"]: r["Value"] for r in rows}
+        for key, val in exp_kv.items():
+            assert row_map[key] == val
+        assert enh.parameters == params_snap
+
+    # Missing/partial parameters must not crash or invent/assume enabled features
+    sparse_enh = EnhancementResult(
+        image=color_img,
+        mode="clahe",
+        parameters={},
+        shadow_corrected=False,
+        is_binary=False,
+        timing_ms=3.0,
+    )
+    sparse_metrics, sparse_rows = evaluation.build_enhancement_diagnostic_summary(sparse_enh, cfg)
+    assert dict(sparse_metrics)["Shadow Correction"] == "Disabled"
+    assert sparse_rows == []
+
+
+def test_manual_adjustment_side_by_side_sync_drag_apply_reset_and_immutability() -> None:
+    """Verify WP-2 side-by-side layout, numeric/drag sync, validation guard, explicit Apply, and immutability."""
+    from app.components.corner_canvas import (
+        _CANVAS_DOC_GEN_KEY,
+        _CANVAS_STATE_GEN_KEY,
+        apply_canvas_drag_commit,
+        sync_canvas_state_token,
+    )
+    from app.state import SessionKeys, ensure_session_state, get_pipeline
+    from src.scanner.pipeline import DocumentScannerPipeline
+
+    img_bgr = np.full((640, 520, 3), 24, dtype=np.uint8)
+    img_bgr[80:560, 70:450] = 240
+
+    pipe = DocumentScannerPipeline()
+    frame = pipe.prepare(img_bgr)
+    pipe.detect_document()
+    raw_before = frame.full_res_bgr.copy()
+
+    def _run_manual_page() -> None:
+        from app.pages import manual_adjustment as ma_page
+
+        ma_page.render()
+
+    at = AppTest.from_function(_run_manual_page, default_timeout=15.0)
+    ensure_session_state(state=at.session_state)
+    at.session_state[SessionKeys.SCANNER_PIPELINE] = pipe
+    at = at.run()
+    assert len(at.exception) == 0, at.exception
+
+    # Side-by-side workspace should expose columns and preserve all editor widget keys
+    assert len(at.columns) >= 2
+    doc_gen_0 = int(at.session_state[_CANVAS_DOC_GEN_KEY])
+    ver0 = int(at.session_state[SessionKeys.DRAFT_CORNERS_VERSION])
+    assert any(n.key == f"corner_0_x_v{ver0}" for n in at.number_input)
+    assert any(n.key == f"corner_3_y_v{ver0}" for n in at.number_input)
+    assert any(b.key == "manual_apply_btn" for b in at.button)
+
+    # Editing numeric coordinate must sync into DRAFT_CORNERS_WORKING on rerun, advance state_gen,
+    # reject a stale drag commit token, and MUST NOT auto-warp without clicking Apply
+    gen_before_num = int(at.session_state[_CANVAS_STATE_GEN_KEY])
+    old_token = f"{ver0}:{gen_before_num}"
+    x0_input = next(n for n in at.number_input if n.key == f"corner_0_x_v{ver0}")
+    orig_x0 = float(x0_input.value)
+    at = x0_input.set_value(orig_x0 + 18.0).run()
+    assert len(at.exception) == 0, at.exception
+
+    synced_after_num = np.asarray(at.session_state[SessionKeys.DRAFT_CORNERS_WORKING], dtype=np.float64)
+    assert abs(float(synced_after_num[0, 0]) - round(orig_x0 + 18.0, 1)) <= 0.11
+    gen_after_num = int(at.session_state[_CANVAS_STATE_GEN_KEY])
+    assert gen_after_num > gen_before_num
+
+    current_token = sync_canvas_state_token(synced_after_num, state=at.session_state)
+    assert current_token != old_token
+
+    h_work, w_work = int(frame.working_shape[0]), int(frame.working_shape[1])
+    ok_stale, _ = apply_canvas_drag_commit(
+        {"corners": synced_after_num.tolist(), "stateToken": old_token, "mountId": "m-ui", "commitSeq": 1},
+        expected_token=current_token,
+        working_shape=(h_work, w_work),
+        state=at.session_state,
+    )
+    assert ok_stale is False
+
+    live_pipe = get_pipeline(at.session_state)
+    assert live_pipe.manual_override is False
+    assert live_pipe.last_transformation is None
+
+    # Valid canvas drag commit bumps DRAFT_CORNERS_VERSION, updates versioned number inputs on rerun,
+    # and still waits for explicit Apply before warping
+    dragged = synced_after_num.copy()
+    dragged[1, 0] = float(w_work - 55)
+    dragged[1, 1] = 75.0
+    ok_drag, committed_drag = apply_canvas_drag_commit(
+        {"corners": dragged.tolist(), "stateToken": current_token, "mountId": "m-ui", "commitSeq": 2},
+        expected_token=current_token,
+        working_shape=(h_work, w_work),
+        state=at.session_state,
+    )
+    assert ok_drag is True
+    assert committed_drag is not None
+
+    at = at.run()
+    assert len(at.exception) == 0, at.exception
+    ver1 = int(at.session_state[SessionKeys.DRAFT_CORNERS_VERSION])
+    assert ver1 == ver0 + 1
+    x1_input = next(n for n in at.number_input if n.key == f"corner_1_x_v{ver1}")
+    assert abs(float(x1_input.value) - float(w_work - 55)) <= 0.11
+    assert get_pipeline(at.session_state).last_transformation is None
+
+    # Collinear / tiny degenerate quad via invalid drag disables Apply button regardless of auto-reorder
+    token_v1 = sync_canvas_state_token(committed_drag, state=at.session_state)
+    crossed = np.array(
+        [[100.0, 100.0], [105.0, 105.0], [110.0, 110.0], [112.0, 112.0]],
+        dtype=np.float64,
+    )
+    ok_cross, _ = apply_canvas_drag_commit(
+        {"corners": crossed.tolist(), "stateToken": token_v1, "mountId": "m-ui", "commitSeq": 3},
+        expected_token=token_v1,
+        working_shape=(h_work, w_work),
+        state=at.session_state,
+    )
+    assert ok_cross is True
+    at = at.run()
+    assert len(at.exception) == 0, at.exception
+    apply_btn_invalid = next(b for b in at.button if b.key == "manual_apply_btn")
+    assert apply_btn_invalid.disabled is True
+
+    # Reset button restores valid quadrilateral and enables Apply
+    reset_btn = next(b for b in at.button if "Reset" in b.label)
+    at = reset_btn.click().run()
+    assert len(at.exception) == 0, at.exception
+    apply_btn_valid = next(b for b in at.button if b.key == "manual_apply_btn")
+    assert apply_btn_valid.disabled is False
+
+    # Explicit Apply triggers perspective warp
+    at = apply_btn_valid.click().run()
+    assert len(at.exception) == 0, at.exception
+    live_pipe = get_pipeline(at.session_state)
+    assert live_pipe.manual_override is True
+    assert live_pipe.last_transformation is not None
+    assert live_pipe.last_scan_result is not None
+
+    # Rotation controls still operate cleanly without mutating original full_res_bgr
+    rot_cw = next((b for b in at.button if "90" in b.label and ("CW" in b.label or "Rotate" in b.label)), None)
+    if rot_cw is not None:
+        at = rot_cw.click().run()
+        assert len(at.exception) == 0, at.exception
+        assert get_pipeline(at.session_state).rotation_degrees == 90
+        rot_0 = next((b for b in at.button if "0" in b.label and "90" not in b.label and "180" not in b.label and "270" not in b.label), None)
+        if rot_0 is not None:
+            at = rot_0.click().run()
+            assert len(at.exception) == 0, at.exception
+            assert get_pipeline(at.session_state).rotation_degrees == 0
+
+    assert int(at.session_state[_CANVAS_DOC_GEN_KEY]) == doc_gen_0
+    assert np.array_equal(frame.full_res_bgr, raw_before)

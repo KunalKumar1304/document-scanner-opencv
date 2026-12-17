@@ -8,18 +8,21 @@ Phase 8's :func:`src.scanner.validate_manual_corners`.
 
 from __future__ import annotations
 
-from collections.abc import MutableMapping
+from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 import streamlit as st
 
-from app.components.visualizers import to_display_image
+from app.components.corner_canvas import (
+    apply_canvas_drag_commit,
+    render_draggable_corner_canvas,
+    sync_canvas_state_token,
+)
 from app.state import (
     SessionKeys,
     ensure_session_state,
-    format_scanner_error,
     set_draft_corners,
     sync_draft_corners_from_pipeline,
 )
@@ -28,10 +31,9 @@ from src.scanner import (
     DocumentScannerPipeline,
     ManualValidationResult,
     compute_reset_corners,
-    render_corner_overlay,
     validate_manual_corners,
 )
-from src.utils.exceptions import GeometryError, ScannerError
+from src.utils.exceptions import GeometryError
 from src.utils.types import PreprocessedFrame
 
 SOURCE_POINT_LABELS: tuple[str, str, str, str] = ("P0", "P1", "P2", "P3")
@@ -174,174 +176,250 @@ def build_corner_table_rows(
     ]
 
 
+def _sync_draft_from_existing_number_inputs(
+    draft_corners: np.ndarray,
+    *,
+    version: int,
+    working_shape: tuple[int, int],
+    state: MutableMapping[str, Any],
+) -> np.ndarray:
+    """Reconcile any already-committed number_input edits in session_state ahead of render."""
+    h_work, w_work = int(working_shape[0]), int(working_shape[1])
+    synced = np.array(draft_corners, dtype=np.float64, copy=True)
+    changed = False
+    for idx in range(4):
+        xk = f"corner_{idx}_x_v{version}"
+        yk = f"corner_{idx}_y_v{version}"
+        raw_x = state.get(xk)
+        raw_y = state.get(yk)
+        if raw_x is not None:
+            vx = float(np.clip(float(raw_x), 0.0, float(w_work - 1)))
+            if abs(vx - synced[idx, 0]) > 1e-6:
+                synced[idx, 0] = vx
+                changed = True
+        if raw_y is not None:
+            vy = float(np.clip(float(raw_y), 0.0, float(h_work - 1)))
+            if abs(vy - synced[idx, 1]) > 1e-6:
+                synced[idx, 1] = vy
+                changed = True
+    if changed:
+        return set_draft_corners(synced, state=state, bump_version=False)
+    return draft_corners
+
+
+def _compute_slot_hints(
+    source_corners: np.ndarray,
+    validation: ManualValidationResult,
+) -> tuple[str, str, str, str] | None:
+    """Return output slot hint (TL/TR/BR/BL) mapped back to each P0-P3 handle."""
+    if not validation.is_valid or validation.ordered_corners_working is None:
+        return None
+    src_labels = _match_source_labels(source_corners, validation.ordered_corners_working)
+    by_point: dict[str, str] = {}
+    for dst_idx, src_label in enumerate(src_labels):
+        by_point[src_label] = CORNER_LABELS[dst_idx]
+    return tuple(by_point.get(lbl, "") for lbl in SOURCE_POINT_LABELS)  # type: ignore[return-value]
+
+
 def render_corner_editor(
     frame: PreprocessedFrame,
     pipeline: DocumentScannerPipeline,
     *,
     config: dict[str, Any] | None = None,
     state: MutableMapping[str, Any] | None = None,
+    extra_controls_renderer: Callable[[CornerEditorState], None] | None = None,
 ) -> CornerEditorState:
-    """Render working-space ``P0..P3`` inputs, nudges, validation, and corner overlay."""
+    """Render side-by-side draggable corner preview, ``P0..P3`` inputs, nudges, and validation."""
     st_map = ensure_session_state(config=config, state=state)
     eff_cfg = config if config is not None else st_map[SessionKeys.APP_CONFIG]
     h_work, w_work = frame.working_shape
 
     draft_corners = ensure_draft_corners(frame, pipeline, state=st_map)
     version = int(st_map.get(SessionKeys.DRAFT_CORNERS_VERSION, 0))
-
-    st.caption(
-        "Coordinates are edited in working resolution "
-        f"([0, {w_work - 1}] x [0, {h_work - 1}] px). "
-        "P0–P3 identify your four source-image points: under 'preserve', P0 maps to Output TL "
-        "(P0→TL, P1→TR, P2→BR, P3→BL; counterclockwise sequences keep P0 at Output TL). "
-        "Under 'auto', 'portrait', 'landscape', or Auto-Reorder, the backend assigns output corners."
+    draft_corners = _sync_draft_from_existing_number_inputs(
+        draft_corners,
+        version=version,
+        working_shape=frame.working_shape,
+        state=st_map,
     )
 
-    opt_col1, opt_col2, opt_col3 = st.columns(3)
-    with opt_col1:
-        auto_reorder = st.checkbox(
-            "Auto-reorder corners",
-            value=False,
-            key="corner_editor_auto_reorder",
-            help="Allow the backend to canonically reorder unordered or crossed points.",
-        )
-    with opt_col2:
-        policy_choices = (
-            ["auto", "portrait", "landscape"]
-            if auto_reorder
-            else ["preserve", "auto", "portrait", "landscape"]
-        )
-        selected_policy = st.selectbox(
-            "Orientation Policy",
-            options=policy_choices,
-            index=0,
-            key="corner_editor_orientation_policy",
-            help="'preserve' keeps P0 mapped to Output TL; other policies select output top edge.",
-        )
-    with opt_col3:
-        nudge_step = st.selectbox(
-            "Nudge Step (px)",
-            options=[1, 5, 20],
-            index=1,
-            key="corner_editor_nudge_step",
-        )
+    pre_auto_reorder = bool(st_map.get("corner_editor_auto_reorder", False))
+    pre_choices = (
+        ["auto", "portrait", "landscape"]
+        if pre_auto_reorder
+        else ["preserve", "auto", "portrait", "landscape"]
+    )
+    raw_pre_policy = str(st_map.get("corner_editor_orientation_policy", pre_choices[0]))
+    pre_policy = raw_pre_policy if raw_pre_policy in pre_choices else pre_choices[0]
 
-    updated = np.array(draft_corners, dtype=np.float64, copy=True)
-    nudge_request: tuple[int, float, float] | None = None
-
-    grid_cols = st.columns(2)
-    for idx in range(4):
-        role_hint = (
-            f" → {_PRESERVE_ROLE_HINTS[idx]}"
-            if selected_policy == "preserve" and not auto_reorder
-            else ""
-        )
-        with grid_cols[idx % 2]:
-            st.markdown(f"**Point {idx + 1} ({SOURCE_POINT_LABELS[idx]}{role_hint})**")
-            c_x, c_y = st.columns(2)
-            with c_x:
-                new_x = st.number_input(
-                    f"{SOURCE_POINT_LABELS[idx]} X",
-                    min_value=0.0,
-                    max_value=float(w_work - 1),
-                    value=float(np.clip(updated[idx, 0], 0.0, float(w_work - 1))),
-                    step=1.0,
-                    format="%.1f",
-                    key=f"corner_{idx}_x_v{version}",
-                )
-            with c_y:
-                new_y = st.number_input(
-                    f"{SOURCE_POINT_LABELS[idx]} Y",
-                    min_value=0.0,
-                    max_value=float(h_work - 1),
-                    value=float(np.clip(updated[idx, 1], 0.0, float(h_work - 1))),
-                    step=1.0,
-                    format="%.1f",
-                    key=f"corner_{idx}_y_v{version}",
-                )
-            updated[idx, 0] = float(new_x)
-            updated[idx, 1] = float(new_y)
-
-            b_left, b_right, b_up, b_down = st.columns(4)
-            step_f = float(nudge_step)
-            if b_left.button("◄", key=f"nudge_{idx}_left", width="stretch"):
-                nudge_request = (idx, -step_f, 0.0)
-            if b_right.button("►", key=f"nudge_{idx}_right", width="stretch"):
-                nudge_request = (idx, step_f, 0.0)
-            if b_up.button("▲", key=f"nudge_{idx}_up", width="stretch"):
-                nudge_request = (idx, 0.0, -step_f)
-            if b_down.button("▼", key=f"nudge_{idx}_down", width="stretch"):
-                nudge_request = (idx, 0.0, step_f)
-
-    if nudge_request is not None:
-        n_idx, dx, dy = nudge_request
-        nudged = nudge_working_corner(
-            updated,
-            corner_index=n_idx,
-            dx=dx,
-            dy=dy,
-            working_shape=frame.working_shape,
-        )
-        set_draft_corners(nudged, state=st_map, bump_version=True)
-        st.rerun()
-
-    set_draft_corners(updated, state=st_map, bump_version=False)
-
-    validation = validate_manual_corners(
-        updated,
+    expected_token = sync_canvas_state_token(draft_corners, state=st_map)
+    pre_validation = validate_manual_corners(
+        draft_corners,
         frame=frame,
         coordinate_space="working",
-        auto_reorder=auto_reorder,
-        orientation_policy=selected_policy,
+        auto_reorder=pre_auto_reorder,
+        orientation_policy=pre_policy,
         config=eff_cfg,
         raise_on_invalid=False,
     )
+    slot_hints = _compute_slot_hints(draft_corners, pre_validation)
 
-    if validation.is_valid:
-        st.success(
-            f"Valid quadrilateral | Area ratio: {validation.area_ratio:.3f} | "
-            f"Taper ratio: {validation.taper_ratio:.3f}"
+    col_preview, col_controls = st.columns([1.3, 1.0], gap="medium")
+
+    with col_preview:
+        canvas_result = render_draggable_corner_canvas(
+            frame,
+            draft_corners,
+            is_valid=pre_validation.is_valid,
+            point_labels=SOURCE_POINT_LABELS,
+            slot_hints=slot_hints,
+            state_token=expected_token,
+            key="manual_corner_canvas",
+            state=st_map,
         )
-    else:
-        for err in validation.errors:
-            st.error(err)
+        drag_committed, _ = apply_canvas_drag_commit(
+            getattr(canvas_result, "drag_commit", None),
+            expected_token=expected_token,
+            working_shape=frame.working_shape,
+            state=st_map,
+        )
+        if drag_committed:
+            st.rerun()
 
-    for warn in validation.warnings:
-        st.warning(warn)
-
-    try:
-        if validation.is_valid and validation.ordered_corners_working is not None:
-            overlay_bgr = render_corner_overlay(
-                frame.working_bgr,
-                validation.ordered_corners_working,
-                labels=CORNER_LABELS,
-                indexed=True,
+        if pre_validation.is_valid:
+            st.success(
+                f"Valid quadrilateral | Area ratio: {pre_validation.area_ratio:.3f} | "
+                f"Taper ratio: {pre_validation.taper_ratio:.3f}"
             )
-            caption = "Validated Output Assignment (1: Output TL, 2: Output TR, 3: Output BR, 4: Output BL)"
         else:
-            overlay_bgr = render_corner_overlay(
-                frame.working_bgr,
-                updated,
-                labels=SOURCE_POINT_LABELS,
-                indexed=False,
-                polygon_color=(0, 140, 255),
+            for err in pre_validation.errors:
+                st.error(err)
+        for warn in pre_validation.warnings:
+            st.warning(warn)
+
+    with col_controls:
+        st.caption(
+            f"Working space: [0, {w_work - 1}] × [0, {h_work - 1}] px • "
+            "Under 'preserve', P0→TL, P1→TR, P2→BR, P3→BL."
+        )
+
+        opt_col1, opt_col2, opt_col3 = st.columns(3)
+        with opt_col1:
+            auto_reorder = st.checkbox(
+                "Auto-reorder corners",
+                value=False,
+                key="corner_editor_auto_reorder",
+                help="Allow the backend to canonically reorder unordered or crossed points.",
             )
-            caption = "Draft Source Points (P0, P1, P2, P3) — fix invalid geometry before applying"
-        st.image(to_display_image(overlay_bgr), caption=caption, width="stretch")
-    except ScannerError as exc:
-        st.error(format_scanner_error(exc))
+        with opt_col2:
+            policy_choices = (
+                ["auto", "portrait", "landscape"]
+                if auto_reorder
+                else ["preserve", "auto", "portrait", "landscape"]
+            )
+            selected_policy = st.selectbox(
+                "Orientation Policy",
+                options=policy_choices,
+                index=0,
+                key="corner_editor_orientation_policy",
+                help="'preserve' keeps P0 mapped to Output TL; other policies select output top edge.",
+            )
+        with opt_col3:
+            nudge_step = st.selectbox(
+                "Nudge Step (px)",
+                options=[1, 5, 20],
+                index=1,
+                key="corner_editor_nudge_step",
+            )
+
+        updated = np.array(draft_corners, dtype=np.float64, copy=True)
+        nudge_request: tuple[int, float, float] | None = None
+
+        grid_cols = st.columns(2)
+        for idx in range(4):
+            role_hint = (
+                f" → {_PRESERVE_ROLE_HINTS[idx]}"
+                if selected_policy == "preserve" and not auto_reorder
+                else ""
+            )
+            with grid_cols[idx % 2]:
+                st.markdown(f"**Point {idx + 1} ({SOURCE_POINT_LABELS[idx]}{role_hint})**")
+                c_x, c_y = st.columns(2)
+                with c_x:
+                    new_x = st.number_input(
+                        f"{SOURCE_POINT_LABELS[idx]} X",
+                        min_value=0.0,
+                        max_value=float(w_work - 1),
+                        value=float(np.clip(updated[idx, 0], 0.0, float(w_work - 1))),
+                        step=1.0,
+                        format="%.1f",
+                        key=f"corner_{idx}_x_v{version}",
+                    )
+                with c_y:
+                    new_y = st.number_input(
+                        f"{SOURCE_POINT_LABELS[idx]} Y",
+                        min_value=0.0,
+                        max_value=float(h_work - 1),
+                        value=float(np.clip(updated[idx, 1], 0.0, float(h_work - 1))),
+                        step=1.0,
+                        format="%.1f",
+                        key=f"corner_{idx}_y_v{version}",
+                    )
+                updated[idx, 0] = float(new_x)
+                updated[idx, 1] = float(new_y)
+
+                b_left, b_right, b_up, b_down = st.columns(4)
+                step_f = float(nudge_step)
+                if b_left.button("◄", key=f"nudge_{idx}_left", width="stretch"):
+                    nudge_request = (idx, -step_f, 0.0)
+                if b_right.button("►", key=f"nudge_{idx}_right", width="stretch"):
+                    nudge_request = (idx, step_f, 0.0)
+                if b_up.button("▲", key=f"nudge_{idx}_up", width="stretch"):
+                    nudge_request = (idx, 0.0, -step_f)
+                if b_down.button("▼", key=f"nudge_{idx}_down", width="stretch"):
+                    nudge_request = (idx, 0.0, step_f)
+
+        if nudge_request is not None:
+            n_idx, dx, dy = nudge_request
+            nudged = nudge_working_corner(
+                updated,
+                corner_index=n_idx,
+                dx=dx,
+                dy=dy,
+                working_shape=frame.working_shape,
+            )
+            set_draft_corners(nudged, state=st_map, bump_version=True)
+            sync_canvas_state_token(nudged, state=st_map)
+            st.rerun()
+
+        set_draft_corners(updated, state=st_map, bump_version=False)
+        sync_canvas_state_token(updated, state=st_map)
+
+        validation = validate_manual_corners(
+            updated,
+            frame=frame,
+            coordinate_space="working",
+            auto_reorder=auto_reorder,
+            orientation_policy=selected_policy,
+            config=eff_cfg,
+            raise_on_invalid=False,
+        )
+        editor_state = CornerEditorState(
+            corners_working=updated,
+            validation=validation,
+            auto_reorder=auto_reorder,
+            orientation_policy=selected_policy,
+        )
+
+        if extra_controls_renderer is not None:
+            extra_controls_renderer(editor_state)
 
     rows = build_corner_table_rows(updated, validation)
     if rows:
-        st.markdown("**Source Point → Output Slot Correspondence & Full-Resolution Coordinates (Read-Only)**")
-        st.dataframe(rows, width="stretch", hide_index=True)
+        with st.expander("Corner Coordinates & Full-Resolution Mapping (Read-Only)", expanded=False):
+            st.dataframe(rows, width="stretch", hide_index=True)
 
-    return CornerEditorState(
-        corners_working=updated,
-        validation=validation,
-        auto_reorder=auto_reorder,
-        orientation_policy=selected_policy,
-    )
+    return editor_state
 
 
 __all__ = [

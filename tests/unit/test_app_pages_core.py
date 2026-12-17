@@ -330,3 +330,59 @@ scan.render()
     assert len(at_blank.exception) == 0, at_blank.exception
     assert get_pipeline(at_blank.session_state).last_scan_result.warped_image is None
     assert any("fallback warping is disabled" in w.value for w in at_blank.warning)
+
+
+@pytest.mark.unit
+def test_home_page_user_friendly_content_and_no_developer_env_details():
+    """Verify WP-1 Home renders user workflow/capabilities cleanly without developer runtime diagnostics."""
+    at = AppTest.from_file(_APP_MAIN).run()
+    assert len(at.exception) == 0, at.exception
+
+    titles = [t.value for t in at.title]
+    assert any("Welcome to Document Scanner" in t for t in titles)
+
+    all_markdown = "\n".join(m.value for m in at.markdown)
+    all_subheaders = [s.value for s in at.subheader]
+    all_text = "\n".join(
+        [
+            *(t.value for t in at.title),
+            *(c.value for c in at.caption),
+            *(s.value for s in at.subheader),
+            *(m.value for m in at.markdown),
+            *(s.value for s in at.success),
+        ]
+    )
+
+    assert "How It Works" in all_subheaders
+    assert "Key Capabilities" in all_subheaders
+    for step_phrase in (
+        "Upload a document",
+        "Detect document boundaries",
+        "Adjust corners if necessary",
+        "Scan and enhance",
+        "Export the result",
+    ):
+        assert step_phrase in all_markdown
+
+    # Supported Formats & About user expander present without technical diagnostics
+    assert any("Supported Formats & About" in exp.label for exp in at.expander)
+    assert not any("Technical Information" in exp.label for exp in at.expander)
+
+    # Developer runtime/package tables and technical internals omitted cleanly
+    assert len(at.dataframe) == 0
+    for forbidden in (
+        "Runtime ready",
+        "Python 3.",
+        "opencv-python",
+        "PyYAML",
+        "adaptive_gaussian",
+        "Supported Modes & Environment",
+    ):
+        assert forbidden not in all_text, f"Developer diagnostic leaked onto Home: {forbidden!r}"
+
+    # All four quick-action navigation buttons & widget keys preserved
+    btn_by_key = {b.key: b.label for b in at.button}
+    assert btn_by_key.get("home_nav_upload") == "1. Upload Document"
+    assert btn_by_key.get("home_nav_detection") == "2. Document Detection"
+    assert btn_by_key.get("home_nav_scan") == "3. Scan Document"
+    assert btn_by_key.get("home_nav_export") == "4. Export & Queue"
